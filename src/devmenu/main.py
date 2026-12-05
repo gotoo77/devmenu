@@ -224,7 +224,7 @@ def _handle_tui(args: argparse.Namespace, theme: ConsoleTheme) -> int:
             print(theme.err(f"❌ {e}"))
             return EXIT_BAD_ARGS
 
-    def _tui_main(stdscr: object) -> None:
+    def _tui_main(stdscr: curses.window) -> str | None:
         from devmenu.tui.menu import DevMenu
 
         menu = DevMenu(

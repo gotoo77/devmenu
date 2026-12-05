@@ -1,0 +1,208 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+    tags:     ["v*.*.*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group:  ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true   # annule les runs précédents sur la même branche
+
+# ════════════════════════════════════════════════════════════
+# JOB 1 — Lint + Typecheck (rapide, bloquant)
+# ════════════════════════════════════════════════════════════
+jobs:
+  quality:
+    name: Lint & Types (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.9"
+          require-checksums: true
+
+      - name: Install dev dependencies
+        run: uv sync --locked --extra dev --extra all
+
+      - name: Ruff — lint
+        run: uv run --locked --extra dev --extra all ruff check src/ tests/
+
+      - name: Ruff — format check
+        run: uv run --locked --extra dev --extra all ruff format --check src/ tests/
+
+      - name: Mypy — typecheck
+        run: uv run --locked --extra dev --extra all mypy src/devmenu
+
+# ════════════════════════════════════════════════════════════
+# JOB 2 — Tests (matrice OS × Python)
+# ════════════════════════════════════════════════════════════
+  tests:
+    name: Tests (${{ matrix.os }} / py${{ matrix.python }})
+    needs: quality
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:     [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.9"
+          require-checksums: true
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev --extra all
+
+      - name: Run tests
+        run: uv run --locked --extra dev --extra all pytest tests/ -v --tb=short --cov=src/devmenu --cov-report=xml
+
+      - name: Upload coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.11'
+        uses: codecov/codecov-action@v4
+        with:
+          files: coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+# ════════════════════════════════════════════════════════════
+# JOB 3 — Build du package (vérifie que le wheel est sain)
+# ════════════════════════════════════════════════════════════
+  build:
+    name: Build package
+    needs: tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.9"
+          require-checksums: true
+
+      - name: Install build tools
+        run: uv sync --locked --extra dev --extra all
+
+      - name: Build wheel + sdist
+        run: uv run --locked --extra dev --extra all python -m build --no-isolation
+
+      - name: Check dist with twine
+        run: uv run --locked --extra dev --extra all twine check dist/*
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/
+          retention-days: 7
+
+# ════════════════════════════════════════════════════════════
+# Publication et release archivées en commentaires pour P0.2.
+# Les tags ne lancent que les contrôles CI. Toute réactivation et permission
+# d'écriture nécessitent une décision ultérieure du propriétaire, hors mission.
+# JOB 4 — Publish sur PyPI (inactif, même sur tag v*.*.*)
+# ════════════════════════════════════════════════════════════
+#   publish:
+#     name: Publish to PyPI
+#     needs: build
+#     runs-on: ubuntu-latest
+#     if: ${{ false }}
+#
+#     environment:
+#       name: pypi
+#       url:  https://pypi.org/p/devmenu
+#
+#     permissions:
+#       contents: read
+#
+#     steps:
+#       - uses: actions/checkout@v4
+#
+#       - uses: actions/setup-python@v5
+#         with:
+#           python-version: "3.11"
+#
+#       - name: Download build artifacts
+#         uses: actions/download-artifact@v4
+#         with:
+#           name: dist-${{ github.sha }}
+#           path: dist/
+#
+#       - name: Publish to PyPI (OIDC)
+#         uses: pypa/gh-action-pypi-publish@release/v1
+#         # Pas de token nécessaire — OIDC trusted publishing configuré sur PyPI
+#
+# # ════════════════════════════════════════════════════════════
+# # JOB 5 — GitHub Release (inactif)
+# # ════════════════════════════════════════════════════════════
+#   release:
+#     name: GitHub Release
+#     needs: publish
+#     runs-on: ubuntu-latest
+#     if: ${{ false }}
+#
+#     permissions:
+#       contents: read
+#
+#     steps:
+#       - uses: actions/checkout@v4
+#         with:
+#           fetch-depth: 0   # nécessaire pour git log
+#
+#       - name: Download dist
+#         uses: actions/download-artifact@v4
+#         with:
+#           name: dist-${{ github.sha }}
+#           path: dist/
+#
+#       - name: Extract changelog for this version
+#         id: changelog
+#         run: |
+#           VERSION="${GITHUB_REF_NAME#v}"
+#           # Extrait la section du CHANGELOG.md pour cette version
+#           NOTES=$(awk "/^## \[$VERSION\]/{found=1; next} found && /^## \[/{exit} found{print}" CHANGELOG.md)
+#           echo "notes<<EOF" >> $GITHUB_OUTPUT
+#           echo "$NOTES"     >> $GITHUB_OUTPUT
+#           echo "EOF"        >> $GITHUB_OUTPUT
+#
+#       - name: Create GitHub Release
+#         uses: softprops/action-gh-release@v2
+#         with:
+#           name:      "devmenu ${{ github.ref_name }}"
+#           body:      ${{ steps.changelog.outputs.notes }}
+#           files:     dist/*
+#           draft:     false
+#           prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}

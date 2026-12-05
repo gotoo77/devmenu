@@ -99,7 +99,7 @@ WIZARD_TEMPLATES: dict[str, list[WizardItem]] = {
         {"label": "Quitter", "icon": "🚪", "key": "x", "action": "exit"},
     ],
     "python": [
-        {"label": "Install","icon": "📦", "key": "i", "command": "make install"},
+        {"label": "Install", "icon": "📦", "key": "i", "command": "make install"},
         {"label": "Run", "icon": "🚀", "key": "r", "command": "python -m build"},
         {"label": "Tests", "icon": "🧪", "key": "t", "command": "pytest"},
         {"label": "Lint", "icon": "🔍", "key": "l", "command": "ruff check"},

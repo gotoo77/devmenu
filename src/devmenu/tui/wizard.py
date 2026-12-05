@@ -26,6 +26,7 @@ from devmenu.core.constants import (
     PROJ_TYPES,
     RESERVED_KEYS,
     WIZARD_TEMPLATES,
+    WizardItem,
 )
 from devmenu.core.models import (
     DevMenuConfig,
@@ -61,17 +62,17 @@ def _setup_colors() -> None:
 # ── Helpers curses ────────────────────────────────────────────────────────
 
 
-def _safe(win: object, y: int, x: int, text: str, attr: int = 0) -> None:
-    h, w = win.getmaxyx()  # type: ignore[attr-defined]
+def _safe(win: curses.window, y: int, x: int, text: str, attr: int = 0) -> None:
+    h, w = win.getmaxyx()
     if y < 0 or y >= h or x < 0 or x >= w:
         return
     max_len = max(0, w - x - 1)
     with suppress(curses.error):
-        win.addstr(y, x, str(text)[:max_len], attr)  # type: ignore[attr-defined]
+        win.addstr(y, x, str(text)[:max_len], attr)
 
 
-def _draw_header(win: object, subtitle: str = "") -> None:
-    h, w = win.getmaxyx()  # type: ignore[attr-defined]
+def _draw_header(win: curses.window, subtitle: str = "") -> None:
+    h, w = win.getmaxyx()
     _safe(win, 0, 0, "═" * (w - 1), curses.color_pair(_CP_TITLE))
     _safe(win, 1, 2, "🛠️  devmenu wizard", curses.color_pair(_CP_TITLE) | curses.A_BOLD)
     if subtitle:
@@ -79,14 +80,16 @@ def _draw_header(win: object, subtitle: str = "") -> None:
     _safe(win, 2, 0, "─" * (w - 1), curses.color_pair(_CP_TITLE))
 
 
-def _draw_footer(win: object, msg: str = "ESC annuler  |  ↑↓ naviguer  |  Entrée valider") -> None:
-    h, w = win.getmaxyx()  # type: ignore[attr-defined]
+def _draw_footer(
+    win: curses.window, msg: str = "ESC annuler  |  ↑↓ naviguer  |  Entrée valider"
+) -> None:
+    h, w = win.getmaxyx()
     _safe(win, h - 2, 0, "─" * (w - 1), curses.color_pair(_CP_DIM))
     _safe(win, h - 1, 2, msg[: w - 4], curses.color_pair(_CP_DIM) | curses.A_DIM)
 
 
 def _inline_input(
-    win: object,
+    win: curses.window,
     y: int,
     x: int,
     width: int,
@@ -96,7 +99,7 @@ def _inline_input(
 ) -> str | None:
     """Saisie inline. Retourne la valeur ou None si Échap."""
     curses.curs_set(1)
-    h, ww = win.getmaxyx()  # type: ignore[attr-defined]
+    h, ww = win.getmaxyx()
     if label:
         _safe(win, y, x, label, curses.color_pair(_CP_TITLE) | curses.A_BOLD)
         x += len(label) + 1
@@ -109,12 +112,12 @@ def _inline_input(
         padded = (visible + " " * width)[:width]
         _safe(win, y, x, padded, curses.color_pair(_CP_INPUT))
         with suppress(curses.error):
-            win.move(y, min(x + pos, x + width - 1))  # type: ignore[attr-defined]
-        win.refresh()  # type: ignore[attr-defined]
+            win.move(y, min(x + pos, x + width - 1))
+        win.refresh()
 
     while True:
         redraw()
-        key = win.getch()  # type: ignore[attr-defined]
+        key = win.getch()
         if key == 27:
             curses.curs_set(0)
             return None
@@ -142,7 +145,7 @@ def _inline_input(
 
 
 def _pick_from_list(
-    win: object,
+    win: curses.window,
     title: str,
     options: list[str],
     current: int = 0,
@@ -151,8 +154,8 @@ def _pick_from_list(
     """Liste de sélection plein écran. Retourne l'index ou None si Échap."""
     sel = current
     while True:
-        win.erase()  # type: ignore[attr-defined]
-        h, w = win.getmaxyx()  # type: ignore[attr-defined]
+        win.erase()
+        h, w = win.getmaxyx()
         _draw_header(win, subtitle)
         _safe(win, 4, 2, title, curses.color_pair(_CP_TITLE) | curses.A_BOLD)
         for i, opt in enumerate(options):
@@ -164,8 +167,8 @@ def _pick_from_list(
             else:
                 _safe(win, y, 4, opt, curses.color_pair(_CP_TEXT))
         _draw_footer(win)
-        win.refresh()  # type: ignore[attr-defined]
-        key = win.getch()  # type: ignore[attr-defined]
+        win.refresh()
+        key = win.getch()
         if key in (curses.KEY_UP, ord("k")):
             sel = (sel - 1) % len(options)
         elif key in (curses.KEY_DOWN, ord("j")):
@@ -188,7 +191,7 @@ class Wizard:
     Toutes les données sont validées via les modèles core avant sauvegarde.
     """
 
-    def __init__(self, stdscr: object, existing: DevMenuConfig | None = None) -> None:
+    def __init__(self, stdscr: curses.window, existing: DevMenuConfig | None = None) -> None:
         self.win = stdscr
         _setup_colors()
         curses.curs_set(0)
@@ -200,7 +203,7 @@ class Wizard:
             self.proj_icon = p.icon
             self.proj_lang = p.lang
             self.proj_timeout = str(p.timeout)
-            self.items: list[dict] = [
+            self.items: list[WizardItem] = [
                 i.to_dict() for i in existing.menus.get("main", Menu(title="")).items
             ]
         else:
@@ -660,7 +663,7 @@ class Wizard:
 # ════════════════════════════════════════════════════════════
 
 
-def _wizard_main(stdscr: object, edit: bool = False) -> bool:
+def _wizard_main(stdscr: curses.window, edit: bool = False) -> bool:
     from devmenu.core.config import load_config
 
     existing: DevMenuConfig | None = None
@@ -683,10 +686,7 @@ def main() -> int:
 
     import sys as _sys
 
-    if (
-        _platform.system() == "Windows"
-        and not (_sys.stdin.isatty() and _sys.stdout.isatty())
-    ):
+    if _platform.system() == "Windows" and not (_sys.stdin.isatty() and _sys.stdout.isatty()):
         print("❌ Terminal interactif requis. Lance devmenu-wizard dans PowerShell/cmd.")
         return 1
 
@@ -719,3 +719,7 @@ def main() -> int:
         print("\n⚠️   Wizard annulé — aucun fichier créé.\n")
         print(f"Erreur curses: {err}")
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

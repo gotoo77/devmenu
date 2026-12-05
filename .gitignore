@@ -1,4 +1,5 @@
 # ── Fichiers runtime devmenu (JAMAIS versionnés) ──────────────────────────
+/.devmenu.json
 .devmenu.local.json
 .devmenu_profile
 .devmenu_history.json

@@ -46,7 +46,7 @@ class DevMenu:
 
     def __init__(
         self,
-        stdscr: object,
+        stdscr: curses.window,
         config_path: Path | str = CONFIG_FILE,
         local_path: Path | str | None = None,
     ) -> None:

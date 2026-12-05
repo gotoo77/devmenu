@@ -14,6 +14,9 @@ from typing import Any, Literal
 from devmenu.core.constants import ALLOWED_ACTIONS, RESERVED_KEYS
 from devmenu.core.exceptions import ConfigValidationError
 
+# Les from_dict reçoivent le JSON hétérogène avant validation des modèles :
+# Any reste limité aux valeurs de cette frontière de désérialisation.
+
 # ── Item de menu ──────────────────────────────────────────────────────────
 
 
@@ -229,14 +232,14 @@ class Profile:
     env: dict[str, str] = field(default_factory=dict)
     confirm: bool = False
 
-    def to_dict(self) -> dict:
-        d: dict = {"env": self.env}
+    def to_dict(self) -> dict[str, dict[str, str] | bool]:
+        d: dict[str, dict[str, str] | bool] = {"env": self.env}
         if self.confirm:
             d["confirm"] = True
         return d
 
     @classmethod
-    def from_dict(cls, name: str, data: dict) -> Profile:
+    def from_dict(cls, name: str, data: dict[str, Any]) -> Profile:
         if not isinstance(data, dict):
             raise ConfigValidationError(f"Profil '{name}' doit être un objet.")
         if "env" not in data:
@@ -275,8 +278,8 @@ class ProjectConfig:
         if errors:
             raise ConfigValidationError("Section 'project' invalide.", errors=errors)
 
-    def to_dict(self) -> dict:
-        d: dict = {
+    def to_dict(self) -> dict[str, str | int]:
+        d: dict[str, str | int] = {
             "name": self.name,
             "type": self.type,
             "lang": self.lang,
@@ -288,7 +291,7 @@ class ProjectConfig:
         return d
 
     @classmethod
-    def from_dict(cls, data: dict) -> ProjectConfig:
+    def from_dict(cls, data: dict[str, Any]) -> ProjectConfig:
         errors: list[str] = []
         for f in ("name", "type", "lang"):
             if f not in data:
@@ -327,8 +330,8 @@ class DevMenuConfig:
         if dup_errors:
             raise ConfigValidationError("Raccourcis dupliqués détectés.", errors=dup_errors)
 
-    def to_dict(self) -> dict:
-        d: dict = {
+    def to_dict(self) -> dict[str, dict[str, Any]]:
+        d: dict[str, dict[str, Any]] = {
             "project": self.project.to_dict(),
             "menus": {k: v.to_dict() for k, v in self.menus.items()},
         }
@@ -339,7 +342,7 @@ class DevMenuConfig:
         return d
 
     @classmethod
-    def from_dict(cls, data: dict) -> DevMenuConfig:
+    def from_dict(cls, data: dict[str, Any]) -> DevMenuConfig:
         if not isinstance(data, dict):
             raise ConfigValidationError("La racine JSON doit être un objet {}.")
 
