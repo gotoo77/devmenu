@@ -394,3 +394,9 @@ src/devmenu/
 ## Licence
 
 MIT — voir [LICENSE](LICENSE)
+
+## Portail web local
+
+`devmenu-hub` ajoute un portail WSL/Linux sur http://127.0.0.1:8790 pour gérer
+Vid2Txt et YT Transcript, séparément de la TUI.
+Voir [installation, configuration, sécurité et acceptation](docs/hub.md).
