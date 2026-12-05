@@ -1,0 +1,170 @@
+[build-system]
+requires      = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+# ════════════════════════════════════════════════════════════
+# Métadonnées du projet
+# ════════════════════════════════════════════════════════════
+[project]
+name            = "devmenu"
+version         = "1.0.0"
+description     = "Menu de développement interactif configurable en JSON"
+readme          = "README.md"
+license         = "MIT"
+requires-python = ">=3.11"
+keywords        = ["developer-tools", "cli", "tui", "curses", "devtools"]
+classifiers     = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console :: Curses",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Terminals",
+]
+
+# ── Dépendances runtime ───────────────────────────────────────────────────
+# stdlib pure : aucune dépendance obligatoire.
+dependencies = [
+    # Windows n'a pas curses en stdlib — installé automatiquement
+    "windows-curses>=2.3; sys_platform == 'win32'",
+]
+
+# ── Dépendances optionnelles ──────────────────────────────────────────────
+[project.optional-dependencies]
+
+# pip install devmenu[watch]
+# Hot-reload via inotify/kqueue/FSEvents au lieu du polling toutes les 1.5s
+watch = [
+    "watchdog>=4.0",
+]
+
+# pip install devmenu[notify]
+# Notifications OS natives en fin de commande longue
+notify = [
+    "plyer>=2.1",
+]
+
+# pip install devmenu[fuzzy]
+# Recherche fuzzy dans les menus (Lot 5)
+fuzzy = [
+    "thefuzz>=0.22",
+    "python-Levenshtein>=0.25",
+]
+
+# pip install devmenu[all]
+all = [
+    "devmenu[watch]",
+    "devmenu[notify]",
+    "devmenu[fuzzy]",
+]
+
+# pip install devmenu[dev]
+dev = [
+    # Tests
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "pytest-mock>=3.14",
+    # Qualité
+    "ruff>=0.4",
+    "mypy>=1.10",
+    # Packaging
+    "build>=1.2",
+    "twine>=5.0",
+    "pip-tools>=7.4",
+]
+
+# ── Entry points CLI ──────────────────────────────────────────────────────
+[project.scripts]
+devmenu        = "devmenu.main:main"
+devmenu-wizard = "devmenu.tui.wizard:main"
+
+# ── URLs ──────────────────────────────────────────────────────────────────
+[project.urls]
+Homepage   = "https://github.com/vous/devmenu"
+Repository = "https://github.com/vous/devmenu"
+Issues     = "https://github.com/vous/devmenu/issues"
+Changelog  = "https://github.com/vous/devmenu/blob/main/CHANGELOG.md"
+
+# ════════════════════════════════════════════════════════════
+# Setuptools — découverte du package
+# ════════════════════════════════════════════════════════════
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"devmenu" = ["py.typed"]   # marqueur PEP 561 pour mypy
+
+# ════════════════════════════════════════════════════════════
+# Ruff — linter + formatter
+# ════════════════════════════════════════════════════════════
+[tool.ruff]
+target-version = "py311"
+line-length    = 100
+src            = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "PTH",  # flake8-use-pathlib
+    "RET",  # flake8-return
+]
+ignore = [
+    "E501",   # line length — géré par formatter
+    "B008",   # function calls in default args
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert autorisé dans les tests
+
+[tool.ruff.format]
+quote-style = "double"
+
+# ════════════════════════════════════════════════════════════
+# Mypy — vérification de types
+# ════════════════════════════════════════════════════════════
+[tool.mypy]
+python_version         = "3.11"
+strict                 = true
+warn_return_any        = true
+warn_unused_ignores    = true
+ignore_missing_imports = true
+mypy_path              = "src"
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+
+# ════════════════════════════════════════════════════════════
+# Pytest
+# ════════════════════════════════════════════════════════════
+[tool.pytest.ini_options]
+testpaths         = ["tests"]
+addopts           = "-v --tb=short --cov=devmenu --cov-report=term-missing --cov-report=html"
+filterwarnings    = ["error"]
+
+# ════════════════════════════════════════════════════════════
+# Coverage
+# ════════════════════════════════════════════════════════════
+[tool.coverage.run]
+source   = ["src/devmenu"]
+omit     = ["*/tui/*"]   # TUI curses exclu du coverage auto (nécessite pseudo-TTY)
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+fail_under = 60   # TUI curses exclu du coverage automatique
