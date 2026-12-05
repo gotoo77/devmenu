@@ -84,10 +84,10 @@ devmenu-wizard = "devmenu.tui.wizard:main"
 
 # ── URLs ──────────────────────────────────────────────────────────────────
 [project.urls]
-Homepage   = "https://github.com/vous/devmenu"
-Repository = "https://github.com/vous/devmenu"
-Issues     = "https://github.com/vous/devmenu/issues"
-Changelog  = "https://github.com/vous/devmenu/blob/main/CHANGELOG.md"
+Homepage   = "https://github.com/gotoo77/devmenu"
+Repository = "https://github.com/gotoo77/devmenu"
+Issues     = "https://github.com/gotoo77/devmenu/issues"
+Changelog  = "https://github.com/gotoo77/devmenu/blob/main/CHANGELOG.md"
 
 # ════════════════════════════════════════════════════════════
 # Setuptools — découverte du package

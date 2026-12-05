@@ -59,7 +59,7 @@ pip install devmenu
 pip install devmenu[all]
 
 # Depuis les sources
-git clone https://github.com/vous/devmenu
+git clone https://github.com/gotoo77/devmenu
 cd devmenu
 pip install -e ".[dev]"
 ```
@@ -287,7 +287,7 @@ devmenu --ci --profile prod --run "Deploy"
 
 ```bash
 # Cloner et installer l'environnement de dev
-git clone https://github.com/vous/devmenu
+git clone https://github.com/gotoo77/devmenu
 cd devmenu
 pip install -e ".[dev,all]"
 
