@@ -104,6 +104,8 @@ class Service:
     uv: Path = Path("/usr/bin/uv")
     data_dir: Path = Path("/")
     tags: tuple[str, ...] = ()
+    executable: str = ""
+    working_directory: str = ""
 
 
 def _tags(value: Any) -> tuple[str, ...]:
@@ -120,21 +122,64 @@ def _tags(value: Any) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _native_path(value: Any) -> str:
+    path = _text(value, 4096)
+    if not re.fullmatch(r"/mnt/[a-z]/[^/]+(?:/[^/]+)*", path):
+        raise ConfigError("Chemin WSL absolu sous /mnt requis.")
+    if any(
+        part in (".", "..") or part.endswith((".", " ")) or re.search(r'[\\:*?"<>|]', part)
+        for part in path.split("/")[3:]
+    ):
+        raise ConfigError("Chemin Windows invalide ou ambigu.")
+    return path
+
+
 def parse_registry(data: Any) -> dict[str, Service]:
     result: dict[str, Service] = {}
     for raw in _versioned(data, "services"):
         if not isinstance(raw, dict):
             raise ConfigError("Définition de service invalide.")
         backend = raw.get("backend")
-        if backend not in ("systemd", "yt-transcript"):
+        if backend not in ("systemd", "yt-transcript", "native-windows"):
             raise ConfigError("Backend inconnu.")
-        extra = {"unit"} if backend == "systemd" else {"cwd", "uv", "data_dir"}
+        if backend == "native-windows":
+            extra = {"executable", "working_directory"}
+        elif backend == "systemd":
+            extra = {"url", "unit"}
+        else:
+            extra = {"url", "cwd", "uv", "data_dir"}
         optional = {"tags"} if "tags" in raw else set()
-        obj = _object(raw, {"id", "backend", "url", *PRESENTATION, *extra, *optional})
+        obj = _object(raw, {"id", "backend", *PRESENTATION, *extra, *optional})
         tags = _tags(obj.get("tags", []))
         sid = _text(obj["id"], 64)
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", sid) or sid in result:
             raise ConfigError("Identifiant invalide ou dupliqué.")
+        if backend == "native-windows":
+            executable = _native_path(obj["executable"])
+            working_directory = _native_path(obj["working_directory"])
+
+            if not executable.lower().endswith(".exe"):
+                raise ConfigError("Executable Windows .exe requis.")
+
+            if any(
+                other.backend == backend and other.executable.casefold() == executable.casefold()
+                for other in result.values()
+            ):
+                raise ConfigError("Executable natif deja enregistre.")
+
+            presentation = {key: _text(obj[key], limit) for key, limit in PRESENTATION.items()}
+
+            result[sid] = Service(
+                sid,
+                backend,
+                "",
+                presentation,
+                tags=tags,
+                executable=executable,
+                working_directory=working_directory,
+            )
+            continue
+
         url = _text(obj["url"], 128)
         try:
             parts = urlsplit(url)
@@ -178,7 +223,13 @@ class Store:
 
     def catalog(self) -> list[dict[str, Any]]:
         return [
-            {"service_id": s.id, "url": s.url, **s.presentation, "tags": list(s.tags)}
+            {
+                "service_id": s.id,
+                "url": s.url or None,
+                **s.presentation,
+                "tags": list(s.tags),
+                **({"backend": s.backend} if s.backend == "native-windows" else {}),
+            }
             for s in self.services.values()
         ]
 

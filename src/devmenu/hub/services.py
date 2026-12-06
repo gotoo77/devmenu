@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import os
+import platform
 import re
 import selectors
 import subprocess
@@ -16,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from devmenu.hub.config import Service
+from devmenu.hub.native import NativeLaunchError, NativeProcess
 
 OUTPUT_LIMIT = 16384
 
@@ -141,6 +143,41 @@ def clean_text(text: str) -> str:
 Runner = Callable[[list[str], Path, float], Result]
 
 
+def validate_native_target(executable: Path, cwd: Path) -> None:
+    if platform.system() != "Linux" or "microsoft" not in platform.release().casefold():
+        raise ControlError("Le lancement Windows natif necessite WSL.")
+
+    try:
+        if (
+            executable.resolve(strict=True) != executable
+            or cwd.resolve(strict=True) != cwd
+            or not executable.is_file()
+            or not cwd.is_dir()
+        ):
+            raise ControlError("Chemin natif indisponible ou non canonique.")
+
+        with executable.open("rb") as stream:
+            header = stream.read(64)
+
+            if len(header) != 64 or header[:2] != b"MZ":
+                raise ControlError("Executable Windows PE requis.")
+
+            offset = int.from_bytes(header[60:64], "little")
+
+            if offset < 64:
+                raise ControlError("Executable Windows PE invalide.")
+
+            stream.seek(offset)
+
+            if stream.read(4) != b"PE\x00\x00":
+                raise ControlError("Executable Windows PE invalide.")
+
+    except (OSError, RuntimeError) as error:
+        if isinstance(error, ControlError):
+            raise
+        raise ControlError("Executable ou repertoire natif indisponible.") from error
+
+
 class Controller:
     def __init__(
         self,
@@ -154,6 +191,14 @@ class Controller:
         self.locks = {sid: threading.Lock() for sid in services}
         self.cache: dict[str, dict[str, Any]] = {}
         self.errors: dict[str, str] = {}
+        self.native = {
+            sid: NativeProcess(
+                Path(service.executable),
+                Path(service.working_directory),
+            )
+            for sid, service in services.items()
+            if service.backend == "native-windows"
+        }
 
     def _run(self, service: Service, action: str) -> Result:
         if service.backend == "systemd":
@@ -180,7 +225,7 @@ class Controller:
                 ]
             else:
                 argv = ["/usr/bin/systemctl", "--user", action, service.unit]
-        else:
+        elif service.backend == "yt-transcript":
             cwd = service.cwd
             argv = [
                 str(service.uv),
@@ -198,6 +243,9 @@ class Controller:
                 argv += ["--lines", "100"]
             if action in ("start", "restart"):
                 argv += ["--host", "127.0.0.1", "--port", str(urlsplit(service.url).port)]
+        else:
+            raise ControlError("Backend incompatible avec ce controle.")
+
         timeout = (
             5
             if action in ("status", "logs")
@@ -235,8 +283,35 @@ class Controller:
             return "error"
         raise ControlError("État systemd non reconnu ; consulter les logs.")
 
+    def _native_status(self, sid: str) -> dict[str, Any]:
+        native = self.native[sid].status()
+        error = self.errors.get(sid, "")
+
+        if native.state == "error" and not error:
+            if native.exit_code is not None:
+                error = f"Application terminee (code {native.exit_code})."
+            else:
+                error = "Echec du lancement natif."
+
+        result = {
+            "process": native.state,
+            "process_observed": (
+                native.state in ("active", "stopped") or native.exit_code is not None
+            ),
+            "http": None,
+            "state": "error" if error else native.state,
+            "error": error,
+            "exit_code": native.exit_code,
+        }
+
+        self.cache[sid] = result
+        return result
+
     def _status(self, sid: str) -> dict[str, Any]:
         service = self.services[sid]
+
+        if service.backend == "native-windows":
+            return self._native_status(sid)
         error = self.errors.get(sid, "")
         observed = True
         try:
@@ -269,9 +344,29 @@ class Controller:
         service = self.services[sid]
         if action not in ("start", "stop", "restart"):
             raise ValueError("Action inconnue.")
+        if service.backend == "native-windows" and action != "start":
+            raise ControlError("Seul le lancement natif est autorise.")
+
         if not self.locks[sid].acquire(blocking=False):
             raise Busy("Une opération est déjà en cours pour ce service.")
         try:
+            if service.backend == "native-windows":
+                process = self.native[sid]
+
+                if process.status().state != "active":
+                    validate_native_target(
+                        process.executable,
+                        process.cwd,
+                    )
+
+                    try:
+                        process.launch(control_environment())
+                    except NativeLaunchError as failure:
+                        raise ControlError(str(failure)) from failure
+
+                self.errors.pop(sid, None)
+                return self._native_status(sid)
+
             if action in ("start", "restart"):
                 before = self._status(sid)
                 if not before["process_observed"] or before["process"] not in (
@@ -303,6 +398,9 @@ class Controller:
             self.locks[sid].release()
 
     def logs(self, sid: str) -> dict[str, Any]:
+        if self.services[sid].backend == "native-windows":
+            raise ControlError("Logs natifs non disponibles.")
+
         result = self._run(self.services[sid], "logs")
         if result.code:
             raise ControlError("Logs indisponibles ; vérifier le gestionnaire et le journal local.")

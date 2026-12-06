@@ -26,17 +26,43 @@ function notice(text, error = false) {
   $("notice").className = error ? "notice-error" : "";
 }
 
+function updateButtons(view) {
+  const busy = pending.has(view.element.dataset.id)
+    || view.lastState?.state === "transitioning";
+
+  view.buttons.forEach((button) => {
+    button.disabled = busy
+      || (view.native && view.lastState?.process === "active");
+  });
+}
+
 function showState(id, state) {
   const view = views.get(id);
   if (!view) return;
   view.process.textContent = labels[state.process] || "Non observé";
   view.process.dataset.state = state.process;
-  view.http.textContent = state.http === null ? "Non observé" : state.http ? "Répond (2xx/3xx)" : "Ne répond pas en 2xx/3xx";
-  view.http.dataset.state = state.http === null ? "unknown" : state.http ? "active" : "unavailable";
+  if (view.native) {
+    const code = state.exit_code;
+    view.exitCode.textContent = Number.isInteger(code)
+      ? String(code)
+      : state.process === "active" ? "En cours" : "Inconnue";
+    view.exitCode.dataset.state = Number.isInteger(code)
+      ? code === 0 ? "active" : "error"
+      : "unknown";
+  } else {
+    view.http.textContent = state.http === null ? "Non observé" : state.http ? "Répond (2xx/3xx)" : "Ne répond pas en 2xx/3xx";
+    view.http.dataset.state = state.http === null ? "unknown" : state.http ? "active" : "unavailable";
+  }
   view.overall.textContent = labels[state.state] || "Non observé";
   view.overall.dataset.state = state.state;
-  const busy = pending.has(id) || state.state === "transitioning";
-  view.buttons.forEach((button) => { button.disabled = busy; });
+  view.lastState = state;
+  updateButtons(view);
+
+  if (view.native) {
+    view.buttons[0].textContent = state.process === "active"
+      ? "En cours d’exécution"
+      : "Lancer";
+  }
   if (!pending.has(id) && state.error) {
     view.feedback.textContent = state.error;
     view.feedback.className = "feedback error";
@@ -48,6 +74,7 @@ async function control(id, action) {
   pending.add(id);
   const view = views.get(id);
   view.controlFeedback = true;
+  view.revision++;
   view.buttons.forEach((button) => { button.disabled = true; });
   view.feedback.className = "feedback";
   view.feedback.textContent = {start: "Démarrage en cours…", stop: "Arrêt en cours…", restart: "Redémarrage en cours…"}[action];
@@ -65,7 +92,7 @@ async function control(id, action) {
     view.overall.dataset.state = "error";
   } finally {
     pending.delete(id);
-    view.buttons.forEach((button) => { button.disabled = false; });
+    updateButtons(view);
   }
 }
 
@@ -149,28 +176,44 @@ function renderCards() {
     const top = node("div", "card-top"), title = node("div");
     title.append(node("p", "category", card.category), node("h3", "", card.name));
     top.append(node("span", "icon", card.icon), title);
-    const url = node("a", "url", service.url);
-    Object.assign(url, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
+    const native = service.backend === "native-windows";
+    const url = native
+      ? node("p", "url", "Application native Windows")
+      : node("a", "url", service.url);
+
+    if (!native) {
+      Object.assign(url, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
+    }
     const evidence = node("div", "evidence"), fields = {};
-    for (const [key, label] of [["overall", "État"], ["process", "Processus géré"], ["http", "Disponibilité HTTP"]]) {
+    const evidenceFields = native
+      ? [["overall", "État"], ["process", "Processus suivi"], ["exitCode", "Dernière sortie"]]
+      : [["overall", "État"], ["process", "Processus géré"], ["http", "Disponibilité HTTP"]];
+
+    for (const [key, label] of evidenceFields) {
       const line = node("p"), value = node("span", "badge", "Non observé");
       line.append(node("span", "", label), value);
       fields[key] = value;
       evidence.append(line);
     }
     const actions = node("div", "actions"), buttons = [];
-    for (const [action, label] of [["start", "Démarrer"], ["stop", "Arrêter"], ["restart", "Redémarrer"]]) {
+    const controls = native
+      ? [["start", "Lancer"]]
+      : [["start", "Démarrer"], ["stop", "Arrêter"], ["restart", "Redémarrer"]];
+
+    for (const [action, label] of controls) {
       const button = node("button", "", label);
       button.type = "button";
       button.addEventListener("click", () => control(card.service_id, action));
       buttons.push(button);
       actions.append(button);
     }
-    const logButton = node("button", "", "Logs"), open = node("a", "open", "Ouvrir ↗");
-    logButton.type = "button";
-    logButton.addEventListener("click", () => logs(card.service_id, card.name));
-    Object.assign(open, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
-    actions.append(logButton, open);
+    if (!native) {
+      const logButton = node("button", "", "Logs"), open = node("a", "open", "Ouvrir ↗");
+      logButton.type = "button";
+      logButton.addEventListener("click", () => logs(card.service_id, card.name));
+      Object.assign(open, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
+      actions.append(logButton, open);
+    }
     const feedback = node("p", "feedback", "En attente de la première observation…");
     feedback.setAttribute("role", "status");
     const tags = node("div", "tags");
@@ -180,8 +223,19 @@ function renderCards() {
       tags.append(badge);
     }
     element.append(top, node("p", "description", card.description), tags, url, evidence, actions, feedback);
+    if (native) {
+      element.append(node(
+        "p",
+        "feedback",
+        "Fermez l’application depuis Windows. Seuls les processus lancés par cette instance du Hub sont suivis."
+      ));
+    }
+
     $("cards").append(element);
-    views.set(card.service_id, {...fields, feedback, buttons, element});
+    views.set(card.service_id, {
+      ...fields, feedback, buttons, element, native,
+      revision: 0, lastState: null
+    });
   }
   filterOptions();
   filterCards();
@@ -192,16 +246,28 @@ async function refresh() {
   polling = true;
   try {
     await Promise.all(cards.map(async (card) => {
+      const view = views.get(card.service_id);
+      if (!view || pending.has(card.service_id)) return;
+
+      const revision = view.revision;
+      const isCurrent = () => views.get(card.service_id) === view
+        && view.revision === revision
+        && !pending.has(card.service_id);
+
       try {
         const state = await api(`/api/services/${card.service_id}/status`);
+        if (!isCurrent()) return;
+
         showState(card.service_id, state);
-        const view = views.get(card.service_id);
-        if (view && !view.controlFeedback && !pending.has(card.service_id) && !state.error) {
+
+        if ((view.native || !view.controlFeedback) && !state.error) {
           view.feedback.textContent = `Dernière observation : ${new Date().toLocaleTimeString("fr-FR")}`;
           view.feedback.className = "feedback";
         }
       } catch (error) {
-        showState(card.service_id, {state: "error", process: "unknown", http: null, error: error.message});
+        if (isCurrent()) {
+          showState(card.service_id, {state: "error", process: "unknown", http: null, error: error.message});
+        }
       }
     }));
   } finally { polling = false; }

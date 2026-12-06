@@ -20,8 +20,8 @@ def parse_manifest(data: Any) -> Service:
         {"schema_version": data["schema_version"], "services": [data["service"]]}
     )
     service = next(iter(services.values()))
-    if service.backend != "systemd":
-        raise ConfigError("Le manifeste portable supporte uniquement systemd utilisateur.")
+    if service.backend not in ("systemd", "native-windows"):
+        raise ConfigError("Le manifeste supporte systemd utilisateur et native-windows.")
     return service
 
 
@@ -31,6 +31,8 @@ def _check_collisions(services: dict[str, Service]) -> None:
     endpoints: set[str] = set()
     units: set[str] = set()
     for service in services.values():
+        if service.backend == "native-windows":
+            continue
         if service.url in endpoints:
             raise ConfigError("Endpoint déjà enregistré.")
         endpoints.add(service.url)
@@ -69,14 +71,23 @@ def register_manifest(directory: Path, manifest_path: Path, *, apply: bool) -> s
     definition = {
         "id": candidate.id,
         "backend": candidate.backend,
-        "unit": candidate.unit,
-        "url": candidate.url,
+        **(
+            {
+                "executable": candidate.executable,
+                "working_directory": candidate.working_directory,
+            }
+            if candidate.backend == "native-windows"
+            else {"unit": candidate.unit, "url": candidate.url}
+        ),
         **candidate.presentation,
         "tags": list(candidate.tags),
     }
     print("Définition proposée :")
     print(json.dumps(definition, ensure_ascii=True, indent=2))
-    print("Unité non vérifiée ; l'enregistrement ne prouve pas sa disponibilité.")
+    if candidate.backend == "native-windows":
+        print("Executable non verifie ; aucun lancement effectue.")
+    else:
+        print("Unité non vérifiée ; l'enregistrement ne prouve pas sa disponibilité.")
     path = directory / "services.json"
     if not directory.is_dir():
         raise ConfigError(
