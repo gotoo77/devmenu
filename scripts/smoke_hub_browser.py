@@ -1,4 +1,4 @@
-"""Optional browser acceptance with two in-memory services, never personal apps.
+"""Optional browser acceptance with three in-memory services, never personal apps.
 
 Provide an existing Playwright Node module and browser. No dependency is installed.
 """
@@ -6,6 +6,7 @@ Provide an existing Playwright Node module and browser. No dependency is install
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from devmenu.hub.cli import main as hub_cli
 from devmenu.hub.config import Store
 from devmenu.hub.server import HubServer
 from devmenu.hub.services import Controller, Result
@@ -51,6 +53,21 @@ def main() -> None:
             json.dumps({"schema_version": 1, "services": definitions}), encoding="utf-8"
         )
         store = Store(directory)
+        store.save_cards({"schema_version": 1, "cards": store.cards()})
+        before_cards = store.cards_path.read_bytes()
+        third = {
+            "id": "third",
+            "backend": "systemd",
+            "unit": "generic-third.service",
+            "url": "http://127.0.0.1:18002",
+            "name": "Application générique",
+            "description": "Organisation de séjours",
+            "category": "Organisation",
+            "icon": "📅",
+            "tags": ["Python", "<img src=x onerror=window.hubXss=true>", "Straße", "ΟΣ"],
+        }
+        manifest = directory / ".devmenu-hub.json"
+        manifest.write_text(json.dumps({"schema_version": 1, "service": third}), encoding="utf-8")
 
         def runner(argv: list[str], cwd: Path, timeout: float) -> Result:
             if argv[0].endswith("journalctl"):
@@ -77,6 +94,35 @@ def main() -> None:
             definition = next(item for item in definitions if item["url"] == url)
             return states[definition["unit"]]
 
+        # Register while the first Hub is serving, verify it does not hot-reload,
+        # then actually stop it and start a second server with the updated store.
+        with HubServer(
+            store, port=0, controller=Controller(store.services, runner=runner, probe=probe)
+        ) as first:
+            initial_thread = threading.Thread(target=first.serve_forever, daemon=True)
+            initial_thread.start()
+            try:
+                for mode in ("--dry-run", "--apply"):
+                    assert (
+                        hub_cli(["--config-dir", str(directory), "register", str(manifest), mode])
+                        == 0
+                    )
+                connection = http.client.HTTPConnection("127.0.0.1", first.server_port, timeout=5)
+                try:
+                    connection.request("GET", "/api/cards")
+                    response = connection.getresponse()
+                    assert response.status == 200
+                    assert len(json.loads(response.read())["catalog"]) == 2
+                finally:
+                    connection.close()
+                assert store.cards_path.read_bytes() == before_cards
+            finally:
+                first.shutdown()
+                initial_thread.join(3)
+        store = Store(directory)
+        assert len(store.catalog()) == 3 and len(store.cards()) == 2
+        definitions.append(third)
+        states[third["unit"]] = False
         controller = Controller(store.services, runner=runner, probe=probe)
         with HubServer(store, port=0, controller=controller) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -92,14 +138,16 @@ def main() -> None:
                         str(args.screenshots.resolve()),
                     ],
                     check=True,
-                    timeout=100,
+                    timeout=160,
                 )
             finally:
                 server.shutdown()
                 thread.join(3)
         assert store.cards()[0]["name"] == "Carte <script>window.hubXss=true</script>"
         assert not any(states.values()), "Browser smoke must leave its fake services stopped"
-    print("PASS: browser desktop/mobile, controls, logs escaping, presentation persistence")
+    print(
+        "PASS: third manifest/register/restart/select/controls; filters, pending state, text safety, desktop/mobile, persistence"
+    )
 
 
 if __name__ == "__main__":

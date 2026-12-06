@@ -189,12 +189,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.store.save_cards(self._body())
             elif self.command != "GET":
                 raise HTTPError(405, "Méthode refusée.")
+            cards = self.server.store.cards()
+            catalog = self.server.store.catalog()
+            # Share the validator's Unicode identity without changing stored presentation data.
+            tag_keys = {tag: tag.casefold() for service in catalog for tag in service["tags"]}
+            tag_keys.update(
+                {tag: tag.casefold() for card in cards for tag in card.get("personal_tags", [])}
+            )
             self._json(
                 200,
                 {
                     "schema_version": 1,
-                    "cards": self.server.store.cards(),
-                    "catalog": self.server.store.catalog(),
+                    "cards": cards,
+                    "catalog": catalog,
+                    "tag_keys": tag_keys,
                 },
             )
             return

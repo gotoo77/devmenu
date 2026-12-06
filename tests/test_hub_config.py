@@ -62,6 +62,7 @@ def test_cards_persist_selection_presentation_and_order(store, tmp_path):
         ("argv", ["rm"]),
         ("url", "http://evil"),
         ("unit", "other.service"),
+        ("tags", ["Cannot edit manifest tags"]),
         ("order", True),
         ("name", "x" * 201),
         ("service_id", "unknown"),
@@ -157,3 +158,106 @@ def test_failed_atomic_replace_keeps_previous_cards(store, monkeypatch):
         store.save_cards({"schema_version": 1, "cards": []})
     assert store.cards_path.read_bytes() == before
     assert not list(store.cards_path.parent.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("manifest_tags", [None, ["Python", "Local"]])
+def test_personal_tags_create_edit_clear_and_reload_without_registry_changes(
+    tmp_path, manifest_tags
+):
+    data = registry(tmp_path)
+    if manifest_tags is not None:
+        data["services"][0]["tags"] = manifest_tags
+    registry_path = tmp_path / "services.json"
+    registry_path.write_text(json.dumps(data))
+    store = Store(tmp_path)
+    before_registry = registry_path.read_bytes()
+    before_catalog = store.catalog()
+    legacy = {"schema_version": 1, "cards": store.cards()}
+    store.save_cards(legacy)
+    before_cards = store.cards_path.read_bytes()
+    assert Store(tmp_path).cards() == legacy["cards"]
+    assert store.cards_path.read_bytes() == before_cards
+
+    cards = store.cards()
+    cards[0]["personal_tags"] = [" Mes  outils ", "MES OUTILS", "Straße", "STRASSE", "A,B"]
+    store.save_cards({"schema_version": 1, "cards": cards})
+    fresh = Store(tmp_path)
+    assert fresh.cards()[0]["personal_tags"] == ["Mes outils", "Straße", "A,B"]
+    assert "personal_tags" not in fresh.cards()[1]
+    cards = fresh.cards()
+    cards[0]["personal_tags"] = ["Modifié", "<img src=x>"]
+    fresh.save_cards({"schema_version": 1, "cards": cards})
+    assert Store(tmp_path).cards()[0]["personal_tags"] == ["Modifié", "<img src=x>"]
+    cards[0]["personal_tags"] = []
+    fresh.save_cards({"schema_version": 1, "cards": cards})
+    assert Store(tmp_path).cards()[0]["personal_tags"] == []
+    assert fresh.catalog() == before_catalog
+    assert registry_path.read_bytes() == before_registry
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [None, "tag", {}, [1], [True], [""], ["  "], ["a\nb"], ["x" * 49], ["\ud800"], ["x"] * 17],
+)
+def test_invalid_personal_tags_preserve_both_files(store, tags):
+    store.save_cards({"schema_version": 1, "cards": store.cards()})
+    before_cards = store.cards_path.read_bytes()
+    registry_path = store.cards_path.parent / "services.json"
+    before_registry = registry_path.read_bytes()
+    cards = store.cards()
+    cards[0]["personal_tags"] = tags
+    with pytest.raises(ConfigError):
+        store.save_cards({"schema_version": 1, "cards": cards})
+    assert store.cards_path.read_bytes() == before_cards
+    assert registry_path.read_bytes() == before_registry
+
+
+def test_personal_tags_maximum_and_atomic_failure(store, monkeypatch):
+    cards = store.cards()
+    tags = [f"{index:02}" + "é" * 46 for index in range(16)]
+    cards[0]["personal_tags"] = tags
+    store.save_cards({"schema_version": 1, "cards": cards})
+    assert store.cards()[0]["personal_tags"] == tags
+    before = store.cards_path.read_bytes()
+
+    def fail(*args):
+        raise OSError("disk error")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    cards[0]["personal_tags"] = ["New"]
+    with pytest.raises(OSError):
+        store.save_cards({"schema_version": 1, "cards": cards})
+    assert store.cards_path.read_bytes() == before
+
+
+def test_personal_tags_cannot_overwrite_invalid_existing_cards(store, tmp_path):
+    cards = store.cards()
+    cards[0]["personal_tags"] = "invalid"
+    store.cards_path.write_text(json.dumps({"schema_version": 1, "cards": cards}))
+    before = store.cards_path.read_bytes()
+    with pytest.raises(ConfigError):
+        Store(tmp_path)
+    with pytest.raises(ConfigError):
+        store.save_cards({"schema_version": 1, "cards": []})
+    assert store.cards_path.read_bytes() == before
+
+
+def test_personal_tags_respect_total_cards_byte_limit(store):
+    # Each individual card/tag is valid, but the complete UTF-8 file exceeds 64 KiB.
+    from dataclasses import replace
+
+    store.save_cards({"schema_version": 1, "cards": store.cards()})
+    before = store.cards_path.read_bytes()
+    for index in range(2, 32):
+        sid = f"tool-{index}"
+        store.services[sid] = replace(store.services["video"], id=sid)
+    cards = [
+        {"service_id": service.id, "order": index, **service.presentation}
+        for index, service in enumerate(store.services.values())
+    ]
+    for card in cards:
+        card["description"] = "é" * 1000
+        card["personal_tags"] = [f"tag-{index}" + "é" * 40 for index in range(16)]
+    with pytest.raises(ConfigError, match="volumineuse"):
+        store.save_cards({"schema_version": 1, "cards": cards})
+    assert store.cards_path.read_bytes() == before

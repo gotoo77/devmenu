@@ -37,12 +37,12 @@ JSONDict = dict[str, Any]
 # ── I/O bas niveau ────────────────────────────────────────────────────────
 
 
-def atomic_write(path: Path, data: str) -> None:
+def atomic_write(path: Path, data: str, *, newline: str | None = None) -> None:
     """Ecriture atomique : ecrit dans un fichier temporaire, puis os.replace()."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp", prefix=f".{path.name}_")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as f:
             f.write(data)
 
         Path(tmp).replace(path)

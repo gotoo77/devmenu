@@ -100,6 +100,10 @@ where = ["src"]
 "devmenu" = ["py.typed"]   # marqueur PEP 561 pour mypy
 "devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js"]
 
+[tool.setuptools.data-files]
+"share/devmenu/examples/hub" = ["examples/hub/.devmenu-hub.json"]
+"share/doc/devmenu" = ["docs/hub.md", "docs/hub-p02.md"]
+
 # ════════════════════════════════════════════════════════════
 # Ruff — linter + formatter
 # ════════════════════════════════════════════════════════════

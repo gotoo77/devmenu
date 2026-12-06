@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "service": {
+    "id": "example-app",
+    "backend": "systemd",
+    "unit": "example-app.service",
+    "url": "http://127.0.0.1:8000",
+    "name": "Application exemple",
+    "description": "Exemple à adapter à une unité utilisateur déjà installée.",
+    "category": "Organisation",
+    "icon": "📅",
+    "tags": ["Local", "Web"]
+  }
+}

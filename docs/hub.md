@@ -1,4 +1,7 @@
-# DevMenu Hub P0.1 — portail local WSL/Linux
+# DevMenu Hub — portail local WSL/Linux
+
+P0.2 ajoute le [manifeste portable, l'enregistrement et la recherche du catalogue](hub-p02.md).
+Les intégrations et protections P0.1 décrites ci-dessous restent applicables.
 
 Le Hub est un nouveau point d'entrée ; `devmenu` et `devmenu-wizard` conservent
 leurs contrats. Python 3.11+, aucune nouvelle dépendance runtime ou modification
@@ -118,11 +121,23 @@ Le registre est chargé au lancement ; redémarrer le Hub après modification.
   Chaque service a `id`, `backend`, `url`, `name`, `description`, `category`,
   `icon`. Backend `systemd` : `unit`. Backend `yt-transcript` : `cwd`, `uv`,
   `data_dir`, tous absolus. Aucun backend shell ou commande libre.
+  `tags` optionnel : jusqu'à 16 textes de 48 caractères, normalisés et dédoublonnés.
+  `register` ajoute explicitement un manifeste systemd local sans modifier les cartes.
 - `cards.json` : schéma 1, liste de `service_id`, `name`, `description`,
-  `category`, `icon`, `order` entier 0–9999. « Gérer les cartes » permet
-  d'ajouter/retirer les cartes du registre et de changer ces cinq champs.
+  `category`, `icon`, `order` entier 0–9999 et `personal_tags` optionnel
+  (jusqu'à 16 textes de 48 caractères). « Gérer les cartes » permet
+  d'ajouter/retirer les cartes du registre, de changer ces cinq champs et de
+  créer/modifier/supprimer vos tags personnels. Les tags du manifeste restent
+  en lecture seule ; cartes, recherche et filtre utilisent les deux sources.
   Retirer une carte **n'arrête pas** son application. Pour contrôler un service
   masqué, remettre sa carte.
+
+« Ajouter une application » ouvre l'aide intégrée : manifeste à adapter,
+`register --dry-run` puis `--apply` dans un terminal, redémarrage du processus
+Hub avec la même configuration, rechargement de la page et sélection de la
+nouvelle carte. Aucun enregistrement de commande depuis le navigateur.
+Les configurations P0.1/P0.2 restent lisibles sans migration ; les anciens
+exécutables peuvent refuser le nouveau champ `personal_tags` une fois utilisé.
 
 Exemples génériques : [`examples/hub`](../examples/hub/). Les champs inconnus,
 doublons, versions et types invalides sont refusés. Maximum 32 services/cartes,
@@ -241,6 +256,8 @@ uv run --locked --extra dev --extra all python scripts/smoke_hub_browser.py \
   --screenshots /tmp/devmenu-hub-browser-review
 ```
 
-Ce smoke pilote deux services en mémoire, bloque les requêtes navigateur hors du
+Ce smoke pilote trois services en mémoire, bloque les requêtes navigateur hors du
 Hub temporaire et vérifie actions, logs hostiles rendus comme texte, persistance
-et largeur mobile. Il ne pilote jamais les applications personnelles.
+et largeur mobile. Il couvre aussi l'enregistrement du troisième service, les
+filtres et le suivi d'une carte en cours de contrôle. Il ne pilote jamais les
+applications personnelles.

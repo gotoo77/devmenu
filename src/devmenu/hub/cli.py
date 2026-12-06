@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from devmenu.hub.config import ConfigError, Store, config_directory, install_file, parse_registry
+from devmenu.hub.registration import register_manifest
 from devmenu.hub.server import HubServer
 
 
@@ -143,6 +144,17 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser(
         "install-vid2txt-unit", help="Installer l'unité utilisateur, sans démarrer ni activer"
     )
+    register = commands.add_parser(
+        "register", help="Enregistrer un manifeste systemd local ; dry-run préalable recommandé"
+    )
+    register.add_argument("manifest", type=Path, help="Chemin du fichier .devmenu-hub.json")
+    modes = register.add_mutually_exclusive_group(required=True)
+    modes.add_argument(
+        "--dry-run", action="store_true", help="Valider sans créer ni modifier de fichier"
+    )
+    modes.add_argument(
+        "--apply", action="store_true", help="Autoriser l'ajout du manifeste lu dans cet appel"
+    )
     serve = commands.add_parser(
         "serve", help="Lancer le portail au premier plan (action par défaut)"
     )
@@ -158,6 +170,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "init":
             initialize(directory, args.yt_data_dir)
             return 0
+        if args.command == "register":
+            print(register_manifest(directory, args.manifest, apply=args.apply))
+            return 0
         if not 1 <= args.port <= 65535:
             raise ConfigError("Port requis entre 1 et 65535.")
         store = Store(directory)
@@ -172,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("\nHub arrêté ; les services sont conservés.")
         return 0
     except (ConfigError, OSError) as error:
-        print(f"Erreur Hub : {error}", file=sys.stderr)
+        prefix = "REFUS d'enregistrement" if args.command == "register" else "Erreur Hub"
+        print(f"{prefix} : {error}", file=sys.stderr)
         return 1
 
 

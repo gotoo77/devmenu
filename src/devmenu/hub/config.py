@@ -16,6 +16,8 @@ from devmenu.core.config import atomic_write
 MAX_CONFIG = 65536
 MAX_SERVICES = 32
 PRESENTATION = {"name": 200, "description": 1000, "category": 100, "icon": 32}
+MAX_TAGS = 16
+MAX_TAG_LENGTH = 48
 
 
 class ConfigError(ValueError):
@@ -66,6 +68,10 @@ def _text(value: Any, maximum: int) -> str:
         raise ConfigError(f"Texte requis, de 1 à {maximum} caractères.")
     if any(ord(char) < 32 for char in value):
         raise ConfigError("Caractères de contrôle interdits.")
+    try:
+        value.encode("utf-8")
+    except UnicodeError as error:
+        raise ConfigError("Texte Unicode invalide.") from error
     return value
 
 
@@ -97,6 +103,21 @@ class Service:
     cwd: Path = Path("/")
     uv: Path = Path("/usr/bin/uv")
     data_dir: Path = Path("/")
+    tags: tuple[str, ...] = ()
+
+
+def _tags(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list) or len(value) > MAX_TAGS:
+        raise ConfigError("tags doit être une liste de 16 textes maximum.")
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in value:
+        tag = " ".join(_text(raw, MAX_TAG_LENGTH).split())
+        key = tag.casefold()
+        if key not in seen:
+            result.append(tag)
+            seen.add(key)
+    return tuple(result)
 
 
 def parse_registry(data: Any) -> dict[str, Service]:
@@ -108,7 +129,9 @@ def parse_registry(data: Any) -> dict[str, Service]:
         if backend not in ("systemd", "yt-transcript"):
             raise ConfigError("Backend inconnu.")
         extra = {"unit"} if backend == "systemd" else {"cwd", "uv", "data_dir"}
-        obj = _object(raw, {"id", "backend", "url", *PRESENTATION, *extra})
+        optional = {"tags"} if "tags" in raw else set()
+        obj = _object(raw, {"id", "backend", "url", *PRESENTATION, *extra, *optional})
+        tags = _tags(obj.get("tags", []))
         sid = _text(obj["id"], 64)
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", sid) or sid in result:
             raise ConfigError("Identifiant invalide ou dupliqué.")
@@ -130,7 +153,7 @@ def parse_registry(data: Any) -> dict[str, Service]:
             unit = _text(obj["unit"], 128)
             if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*\.service", unit):
                 raise ConfigError("Nom d'unité systemd invalide.")
-            service = Service(sid, backend, url, presentation, unit=unit)
+            service = Service(sid, backend, url, presentation, unit=unit, tags=tags)
         else:
             service = Service(
                 sid,
@@ -140,6 +163,7 @@ def parse_registry(data: Any) -> dict[str, Service]:
                 cwd=_absolute(obj["cwd"]),
                 uv=_absolute(obj["uv"]),
                 data_dir=_absolute(obj["data_dir"]),
+                tags=tags,
             )
         result[sid] = service
     return result
@@ -154,14 +178,18 @@ class Store:
 
     def catalog(self) -> list[dict[str, Any]]:
         return [
-            {"service_id": s.id, "url": s.url, **s.presentation} for s in self.services.values()
+            {"service_id": s.id, "url": s.url, **s.presentation, "tags": list(s.tags)}
+            for s in self.services.values()
         ]
 
     def _validate_cards(self, data: Any) -> list[dict[str, Any]]:
         cards: list[dict[str, Any]] = []
         seen: set[str] = set()
         for raw in _versioned(data, "cards"):
-            obj = _object(raw, {"service_id", "order", *PRESENTATION})
+            optional = (
+                {"personal_tags"} if isinstance(raw, dict) and "personal_tags" in raw else set()
+            )
+            obj = _object(raw, {"service_id", "order", *PRESENTATION, *optional})
             sid = _text(obj["service_id"], 64)
             if sid not in self.services or sid in seen:
                 raise ConfigError("Service inconnu ou carte dupliquée.")
@@ -175,6 +203,8 @@ class Store:
                     **{key: _text(obj[key], limit) for key, limit in PRESENTATION.items()},
                 }
             )
+            if "personal_tags" in obj:
+                cards[-1]["personal_tags"] = list(_tags(obj["personal_tags"]))
             seen.add(sid)
         return sorted(cards, key=lambda card: (card["order"], card["service_id"]))
 
