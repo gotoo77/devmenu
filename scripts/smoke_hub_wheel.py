@@ -23,6 +23,13 @@ def main() -> None:
     with zipfile.ZipFile(wheel) as archive:
         for asset in ("index.html", "style.css", "app.js"):
             assert f"devmenu/hub/assets/{asset}" in archive.namelist()
+        example = next(
+            name
+            for name in archive.namelist()
+            if name.endswith("/share/devmenu/examples/hub/.devmenu-hub.json")
+        )
+        manifest_bytes = archive.read(example)
+        assert any(name.endswith("/share/doc/devmenu/hub-p02.md") for name in archive.namelist())
     with tempfile.TemporaryDirectory(prefix="devmenu-hub-wheel-") as temporary:
         root = Path(temporary)
         environment = dict(os.environ)
@@ -50,6 +57,16 @@ def main() -> None:
         (config / "services.json").write_text(
             '{"schema_version":1,"services":[]}', encoding="utf-8"
         )
+        manifest = root / ".devmenu-hub.json"
+        manifest.write_bytes(manifest_bytes)
+        for mode in ("--dry-run", "--apply", "--apply"):
+            subprocess.run(
+                [str(entry), "--config-dir", str(config), "register", str(manifest), mode],
+                cwd=root,
+                env=environment,
+                check=True,
+            )
+        assert not (config / "cards.json").exists()
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -89,6 +106,17 @@ def main() -> None:
                     assert response.read()
                 finally:
                     connection.close()
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                connection.request("GET", "/api/cards")
+                response = connection.getresponse()
+                assert response.status == 200
+                data = json.loads(response.read())
+                assert data["catalog"][0]["service_id"] == "example-app"
+                assert data["catalog"][0]["tags"] == ["Local", "Web"]
+                assert data["cards"][0]["service_id"] == "example-app"
+            finally:
+                connection.close()
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:
                 connection.request(

@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const labels = {active: "Actif", stopped: "Arrêté", transitioning: "En transition", unavailable: "Indisponible", error: "Erreur", unknown: "Non observé"};
-let token = "", cards = [], catalog = [], polling = false;
+let token = "", cards = [], catalog = [], tagKeys = {}, polling = false, savingCards = false;
 const views = new Map(), pending = new Set();
 
 function node(tag, className, text) {
@@ -47,6 +47,7 @@ async function control(id, action) {
   if (pending.has(id)) return;
   pending.add(id);
   const view = views.get(id);
+  view.controlFeedback = true;
   view.buttons.forEach((button) => { button.disabled = true; });
   view.feedback.className = "feedback";
   view.feedback.textContent = {start: "Démarrage en cours…", stop: "Arrêt en cours…", restart: "Redémarrage en cours…"}[action];
@@ -80,6 +81,62 @@ async function logs(id, name) {
   } catch (error) { $("logs-output").textContent = error.message; }
 }
 
+function cardTags(card) {
+  const service = catalog.find((item) => item.service_id === card.service_id);
+  const tags = new Map();
+  for (const [values, personal] of [[service.tags, false], [card.personal_tags || [], true]]) {
+    for (const text of values) {
+      const key = tagKeys[text];
+      if (!tags.has(key)) tags.set(key, {text, personal, key});
+    }
+  }
+  return [...tags.values()];
+}
+
+function filterOptions() {
+  const categories = new Map(), tags = new Map();
+  for (const card of cards) {
+    categories.set(card.category, card.category);
+    for (const tag of cardTags(card)) {
+      if (!tags.has(tag.key)) tags.set(tag.key, tag.text);
+    }
+  }
+  for (const [id, values, label] of [["category-filter", categories, "Toutes les catégories"], ["tag-filter", tags, "Tous les tags"]]) {
+    const select = $(id), previous = select.value;
+    select.replaceChildren();
+    const all = node("option", "", label);
+    all.value = "";
+    select.append(all);
+    for (const [value, text] of [...values].sort((a, b) => a[1].localeCompare(b[1], "fr"))) {
+      const option = node("option", "", text);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = values.has(previous) ? previous : "";
+  }
+}
+
+function filterCards() {
+  const query = $("search").value.trim().toLocaleLowerCase("fr");
+  const category = $("category-filter").value, tag = $("tag-filter").value;
+  const sort = $("sort").value;
+  const ranked = cards.map((card, index) => ({card, index}));
+  if (sort !== "custom") ranked.sort((a, b) => a.card[sort].localeCompare(b.card[sort], "fr", {sensitivity: "base"}) || a.index - b.index);
+  let visible = 0;
+  for (const {card} of ranked) {
+    const tags = cardTags(card);
+    const text = [card.name, card.description, card.category, ...tags.flatMap((tag) => [tag.text, tag.key])].join(" ").toLocaleLowerCase("fr");
+    const matches = text.includes(query) && (!category || card.category === category) && (!tag || tags.some((item) => item.key === tag));
+    const element = views.get(card.service_id).element;
+    element.hidden = !matches;
+    $("cards").append(element); // Move the existing node, preserving pending controls and feedback.
+    if (matches) visible++;
+  }
+  $("empty").hidden = cards.length > 0;
+  $("no-results").hidden = !cards.length || visible > 0;
+  $("summary").textContent = `${visible} / ${cards.length} application${cards.length > 1 ? "s" : ""} · contrôles locaux`;
+}
+
 function renderCards() {
   views.clear();
   $("cards").replaceChildren();
@@ -88,6 +145,7 @@ function renderCards() {
   for (const card of cards) {
     const service = catalog.find((item) => item.service_id === card.service_id);
     const element = node("article", "card");
+    element.dataset.id = card.service_id;
     const top = node("div", "card-top"), title = node("div");
     title.append(node("p", "category", card.category), node("h3", "", card.name));
     top.append(node("span", "icon", card.icon), title);
@@ -115,10 +173,18 @@ function renderCards() {
     actions.append(logButton, open);
     const feedback = node("p", "feedback", "En attente de la première observation…");
     feedback.setAttribute("role", "status");
-    element.append(top, node("p", "description", card.description), url, evidence, actions, feedback);
+    const tags = node("div", "tags");
+    for (const tag of cardTags(card)) {
+      const badge = node("span", tag.personal ? "tag personal-tag" : "tag", tag.text);
+      badge.title = tag.personal ? "Tag personnel" : "Tag du manifeste";
+      tags.append(badge);
+    }
+    element.append(top, node("p", "description", card.description), tags, url, evidence, actions, feedback);
     $("cards").append(element);
-    views.set(card.service_id, {...fields, feedback, buttons});
+    views.set(card.service_id, {...fields, feedback, buttons, element});
   }
+  filterOptions();
+  filterCards();
 }
 
 async function refresh() {
@@ -130,7 +196,7 @@ async function refresh() {
         const state = await api(`/api/services/${card.service_id}/status`);
         showState(card.service_id, state);
         const view = views.get(card.service_id);
-        if (view && !pending.has(card.service_id) && !state.error) {
+        if (view && !view.controlFeedback && !pending.has(card.service_id) && !state.error) {
           view.feedback.textContent = `Dernière observation : ${new Date().toLocaleTimeString("fr-FR")}`;
           view.feedback.className = "feedback";
         }
@@ -164,7 +230,15 @@ function manageCards() {
       wrapper.append(input);
       fields.append(wrapper);
     }
-    checkbox.addEventListener("change", () => fields.querySelectorAll("input,textarea").forEach((input) => { input.required = checkbox.checked; }));
+    const manifestTags = node("p", "manifest-tags", `Tags du manifeste (lecture seule) : ${service.tags.length ? service.tags.join(" · ") : "aucun"}`);
+    const tagLabel = node("label", "wide", "Tags personnels (un par ligne, 16 maximum, 48 caractères par tag)");
+    const tagInput = node("textarea");
+    tagInput.name = "personal_tags";
+    tagInput.value = (current?.personal_tags || []).join("\n");
+    tagInput.placeholder = "Ex. : Favori\nTravail";
+    tagLabel.append(tagInput, node("span", "", "Laissez vide pour supprimer vos tags personnels. Les tags du manifeste sont conservés."));
+    fields.append(manifestTags, tagLabel);
+    checkbox.addEventListener("change", () => fields.querySelectorAll("input,textarea").forEach((input) => { input.required = checkbox.checked && input.name !== "personal_tags"; }));
     editor.append(heading, fields);
     $("card-editors").append(editor);
   }
@@ -173,32 +247,58 @@ function manageCards() {
 
 $("cards-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (savingCards) return;
   if (pending.size) { $("save-error").textContent = "Attendez la fin des opérations en cours."; return; }
   const selected = [];
   for (const editor of $("card-editors").children) {
     if (!editor.querySelector("input[type=checkbox]").checked) continue;
     const card = {service_id: editor.dataset.id};
-    editor.querySelectorAll("[name]").forEach((input) => { card[input.name] = input.name === "order" ? Number(input.value) : input.value; });
+    editor.querySelectorAll("[name]").forEach((input) => {
+      if (input.name === "personal_tags") {
+        const values = input.value.split(/\r?\n/).filter((value) => value.trim());
+        const current = cards.find((item) => item.service_id === card.service_id);
+        if (values.length || current?.personal_tags) card.personal_tags = values;
+      } else card[input.name] = input.name === "order" ? Number(input.value) : input.value;
+    });
     selected.push(card);
   }
+  savingCards = true;
   $("save-cards").disabled = true;
+  $("close-manage").disabled = true;
   try {
     const data = await api("/api/cards", "PUT", {schema_version: 1, cards: selected});
     cards = data.cards;
     catalog = data.catalog;
+    tagKeys = data.tag_keys;
     renderCards();
     $("manage-dialog").close();
     notice("Cartes enregistrées.");
     await refresh();
   } catch (error) { $("save-error").textContent = error.message; }
-  finally { $("save-cards").disabled = false; }
+  finally {
+    savingCards = false;
+    $("save-cards").disabled = false;
+    $("close-manage").disabled = false;
+  }
 });
 
 $("close-logs").addEventListener("click", () => $("logs-dialog").close());
-$("close-manage").addEventListener("click", () => $("manage-dialog").close());
+$("close-manage").addEventListener("click", () => { if (!savingCards) $("manage-dialog").close(); });
+$("manage-dialog").addEventListener("cancel", (event) => { if (savingCards) event.preventDefault(); });
 $("manage").addEventListener("click", manageCards);
+$("add-application").addEventListener("click", () => $("add-dialog").showModal());
+$("close-add").addEventListener("click", () => $("add-dialog").close());
 $("refresh").addEventListener("click", refresh);
 $("manage").disabled = true;
+$("search").addEventListener("input", filterCards);
+for (const id of ["category-filter", "tag-filter", "sort"]) $(id).addEventListener("change", filterCards);
+$("reset-filters").addEventListener("click", () => {
+  $("search").value = "";
+  $("category-filter").value = "";
+  $("tag-filter").value = "";
+  $("sort").value = "custom";
+  filterCards();
+});
 
 (async () => {
   try {
@@ -207,6 +307,7 @@ $("manage").disabled = true;
     const data = await api("/api/cards");
     cards = data.cards;
     catalog = data.catalog;
+    tagKeys = data.tag_keys;
     renderCards();
     $("manage").disabled = false;
     await refresh();

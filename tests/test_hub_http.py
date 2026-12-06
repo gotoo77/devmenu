@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,35 @@ def test_routes_and_polling_do_not_start_services(hub):
     assert hub.controller.calls == [("video", "status"), ("video", "logs")]
 
 
+def test_catalog_exposes_normalized_tags_without_technical_definition(tmp_path):
+    data = registry(tmp_path)
+    data["services"][0]["tags"] = [" Local  web ", "LOCAL WEB", "<img src=x>"]
+    (tmp_path / "services.json").write_text(json.dumps(data))
+    store = Store(tmp_path)
+    with HubServer(store, port=0, controller=FakeController()) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, _, raw = request(server, "/api/cards")
+            assert status == 200
+            catalog = json.loads(raw)["catalog"]
+            assert catalog[0]["tags"] == ["Local web", "<img src=x>"]
+            assert catalog[1]["tags"] == []
+            assert set(catalog[0]) == {
+                "service_id",
+                "url",
+                "name",
+                "description",
+                "category",
+                "icon",
+                "tags",
+            }
+            assert not server.controller.calls
+        finally:
+            server.shutdown()
+            thread.join(3)
+
+
 @pytest.mark.parametrize(
     "host", ["evil.example", "localhost:8790", "127.0.0.1", "127.0.0.1:1", "127.0.0.1.evil:8790"]
 )
@@ -193,6 +223,53 @@ def test_cards_persist_and_invalid_input_does_not_overwrite(hub):
         == 400
     )
     assert hub.store.cards_path.read_bytes() == before
+
+
+def test_personal_tags_round_trip_existing_cards_endpoint_without_service_control(hub):
+    headers = authenticated(hub)
+    original = json.loads(request(hub, "/api/cards")[2])
+    cards = original["cards"]
+    cards[0]["personal_tags"] = ["  Perso  local ", "PERSO LOCAL", "<script>"]
+    status, _, raw = request(
+        hub, "/api/cards", "PUT", json.dumps({"schema_version": 1, "cards": cards}), headers
+    )
+    assert status == 200
+    saved = json.loads(raw)
+    assert saved["cards"][0]["personal_tags"] == ["Perso local", "<script>"]
+    assert saved["catalog"] == original["catalog"]
+    assert json.loads(request(hub, "/api/cards")[2]) == saved
+    assert Store(hub.store.cards_path.parent).cards() == saved["cards"]
+    assert hub.controller.calls == []
+
+
+def test_tag_identity_metadata_uses_same_unicode_casefold_for_both_sources(hub):
+    hub.store.services["video"] = replace(
+        hub.store.services["video"], tags=("Straße", "ΟΣ", "ı", "I")
+    )
+    cards = hub.store.cards()
+    cards[0]["personal_tags"] = ["STRASSE", "οσ", "i", "__proto__"]
+    status, _, raw = request(
+        hub,
+        "/api/cards",
+        "PUT",
+        json.dumps({"schema_version": 1, "cards": cards}),
+        authenticated(hub),
+    )
+    assert status == 200
+    result = json.loads(raw)
+    assert result["catalog"][0]["tags"] == ["Straße", "ΟΣ", "ı", "I"]
+    assert result["cards"][0]["personal_tags"] == ["STRASSE", "οσ", "i", "__proto__"]
+    assert result["tag_keys"] == {
+        "Straße": "strasse",
+        "STRASSE": "strasse",
+        "ΟΣ": "οσ",
+        "οσ": "οσ",
+        "ı": "ı",
+        "I": "i",
+        "i": "i",
+        "__proto__": "__proto__",
+    }
+    assert hub.controller.calls == []
 
 
 def test_logs_are_json_text_not_executable_html(hub):
