@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
         "install-vid2txt-unit", help="Installer l'unité utilisateur, sans démarrer ni activer"
     )
     register = commands.add_parser(
-        "register", help="Enregistrer un manifeste systemd local ; dry-run préalable recommandé"
+        "register", help="Enregistrer un manifeste applicatif local ; dry-run préalable recommandé"
     )
     register.add_argument("manifest", type=Path, help="Chemin du fichier .devmenu-hub.json")
     modes = register.add_mutually_exclusive_group(required=True)

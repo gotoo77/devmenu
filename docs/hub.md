@@ -6,7 +6,8 @@ Les intégrations et protections P0.1 décrites ci-dessous restent applicables.
 Le Hub est un nouveau point d'entrée ; `devmenu` et `devmenu-wizard` conservent
 leurs contrats. Python 3.11+, aucune nouvelle dépendance runtime ou modification
 du lockfile. Serveur au premier plan sur **http://127.0.0.1:8790** uniquement.
-Les services survivent à la fermeture ou au redémarrage du Hub.
+Les services web survivent à la fermeture ou au redémarrage du Hub.
+Le suivi natif Windows est limité à la session courante.
 
 ## Installation locale explicite
 
@@ -118,11 +119,15 @@ Override opérateur : `devmenu-hub --config-dir /chemin/absolu serve`.
 Le registre est chargé au lancement ; redémarrer le Hub après modification.
 
 - `services.json` : schéma 1, registre de confiance **édité localement seulement**.
-  Chaque service a `id`, `backend`, `url`, `name`, `description`, `category`,
-  `icon`. Backend `systemd` : `unit`. Backend `yt-transcript` : `cwd`, `uv`,
-  `data_dir`, tous absolus. Aucun backend shell ou commande libre.
+  Chaque service a `id`, `backend`, `name`, `description`, `category`,
+  `icon`. Les backends web exigent également `url`.
+  Backend `systemd` : `unit`. Backend `yt-transcript` : `cwd`, `uv`,
+  `data_dir`, tous absolus. Backend `native-windows` : `executable` et
+  `working_directory`, sans URL ni arguments.
+  Aucun backend shell ou commande libre.
   `tags` optionnel : jusqu'à 16 textes de 48 caractères, normalisés et dédoublonnés.
-  `register` ajoute explicitement un manifeste systemd local sans modifier les cartes.
+  `register` ajoute explicitement un manifeste systemd ou native-windows
+  sans modifier les cartes.
 - `cards.json` : schéma 1, liste de `service_id`, `name`, `description`,
   `category`, `icon`, `order` entier 0–9999 et `personal_tags` optionnel
   (jusqu'à 16 textes de 48 caractères). « Gérer les cartes » permet
@@ -143,7 +148,8 @@ Exemples génériques : [`examples/hub`](../examples/hub/). Les champs inconnus,
 doublons, versions et types invalides sont refusés. Maximum 32 services/cartes,
 64 Kio par fichier/corps ; nom 200, description 1000, catégorie 100, icône 32
 caractères. Icône = texte/emoji, jamais HTML ni téléchargement distant.
-Seules les URL `http://127.0.0.1:PORT` sans chemin sont acceptées.
+Pour les services web, seules les URL `http://127.0.0.1:PORT` sans chemin
+sont acceptées. Les applications natives ne déclarent aucune URL.
 
 L'écriture des cartes réutilise `devmenu.core.config.atomic_write` (temporaire
 dans le même dossier puis `replace`). Les sauvegardes sont sérialisées ; la
@@ -154,7 +160,8 @@ présente par défaut tous les services et sera créé lors d'une sauvegarde.
 
 ## États, erreurs et limites opérationnelles
 
-Le polling toutes les 5 secondes n'appelle que les statuts et une sonde HTTP
+Pour les services web, le polling toutes les 5 secondes
+n'appelle que les statuts et une sonde HTTP
 GET `/`, sans proxy, DNS ni suivi de redirection. Il ne lance aucune application.
 HTTP « répond » signifie 2xx/3xx ; cela ne vérifie pas les fonctions internes ni
 l'identité du serveur répondant. Un processus actif sans HTTP disponible apparaît
@@ -261,3 +268,72 @@ Hub temporaire et vérifie actions, logs hostiles rendus comme texte, persistanc
 et largeur mobile. Il couvre aussi l'enregistrement du troisième service, les
 filtres et le suivi d'une carte en cours de contrôle. Il ne pilote jamais les
 applications personnelles.
+
+
+## P0.4 : applications natives Windows
+
+Le backend `native-windows` lance depuis WSL un exécutable Windows
+préexistant, sans compilation ni installation automatique.
+Le document P0.2 décrit le périmètre historique des manifestes systemd.
+
+Exemple de manifeste :
+
+```json
+{
+  "schema_version": 1,
+  "service": {
+    "id": "mon-jeu",
+    "backend": "native-windows",
+    "executable": "/mnt/i/dev/mon-jeu/target/release/jeu.exe",
+    "working_directory": "/mnt/i/dev/mon-jeu",
+    "name": "Mon jeu",
+    "description": "Application Windows native",
+    "category": "Jeux",
+    "icon": "🎮",
+    "tags": ["Rust", "Windows"]
+  }
+}
+```
+
+Utiliser le workflow habituel : `register --dry-run`, `register --apply`,
+redémarrage du Hub et sélection de la carte.
+
+### Contrat
+
+- Lancement explicite, non bloquant sur la durée de vie de l'application,
+  sans shell ni arguments libres.
+- Chemins absolus WSL sous `/mnt/<lettre>/`.
+- Validation du chemin canonique et de la signature PE avant lancement.
+- Aucun lancement lors de l'enregistrement ou du polling.
+- Statut initial non observé.
+- Suivi du processus enfant et de son code de sortie.
+- Mutations concurrentes refusées pour un même identifiant.
+- Nouveau lancement ignoré tant que le processus suivi est actif.
+- Aucune sonde HTTP, aucun arrêt forcé, aucun redémarrage ni log natif.
+  La sortie standard et la sortie d'erreur natives ne sont pas collectées.
+- Fermeture de l'application depuis sa fenêtre Windows.
+
+### Limites
+
+Le suivi est propre à une instance du Hub. Les processus lancés
+extérieurement ne sont pas détectés. Après redémarrage du Hub,
+l'état natif redevient non observé, même si une application existe encore.
+Fermer les applications natives avant de redémarrer le Hub.
+
+La déduplication des chemins est lexicale et insensible à la casse ;
+elle ne garantit pas la détection de tous les alias physiques.
+
+La collecte du code de sortie et le nettoyage du processus enfant
+peuvent être différés si sa carte n'est plus observée.
+
+Le contrôle PE est une vérification minimale de format, pas une
+authentification du binaire. Les chemins, les exécutables et leurs
+dépendances restent de confiance. Il ne s'agit pas d'une sandbox.
+
+Le lancement nécessite WSL et son interopérabilité Windows.
+La CI multiplateforme ne prouve pas le fonctionnement réel de cette
+interopérabilité.
+
+Les anciennes versions du Hub ne savent pas lire un registre contenant
+le backend native-windows. Sauvegarder la configuration avant ajout
+si un retour à une ancienne version est nécessaire.

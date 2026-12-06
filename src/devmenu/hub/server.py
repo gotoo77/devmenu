@@ -217,15 +217,20 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(404, "Route ou service inconnu.")
         sid, action = match.groups()
         controller = self.server.controller
+        native = self.server.store.services[sid].backend == "native-windows"
         if action in ("status", "logs"):
             if self.command != "GET":
                 raise HTTPError(405, "Lecture par GET uniquement.")
+            if native and action == "logs":
+                raise HTTPError(405, "Logs natifs non disponibles.")
             data = controller.status(sid) if action == "status" else controller.logs(sid)
         else:
             if self.command != "POST":
                 raise HTTPError(405, "Action par POST uniquement.")
             if self._body() != {}:
                 raise HTTPError(400, "L'action attend un objet JSON vide, sans arguments.")
+            if native and action != "start":
+                raise HTTPError(405, "Seul le lancement natif est autorise.")
             data = controller.action(sid, action)
         self._json(200, data)
 
