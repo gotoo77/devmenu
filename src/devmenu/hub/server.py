@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from socketserver import TCPServer
 from typing import Any
 
 from devmenu.hub.config import MAX_CONFIG, ConfigError, Store, decode_json
@@ -35,13 +38,38 @@ class HubServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
 
+    def server_bind(self) -> None:
+        # HTTPServer.server_bind performs reverse DNS, which can stall even
+        # for loopback. This server uses only its fixed numeric address.
+        TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
+
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self.slots.acquire(blocking=False):
             try:
+                deadline = time.monotonic() + 1
                 request.settimeout(1)
                 request.sendall(
                     b"HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
                 )
+                # Send FIN so clients can finish reading the rejection, then
+                # drain input before close to avoid an abortive TCP reset.
+                # No worker or handler is created; both time and bytes are
+                # bounded, including clients that never finish sending.
+                request.shutdown(socket.SHUT_WR)
+                remaining = MAX_CONFIG + 8192
+                while remaining > 0:
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        break
+                    request.settimeout(timeout)
+                    chunk = request.recv(min(4096, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+            except OSError:
+                pass  # A disconnected or stalled rejected client is already done.
             finally:
                 self.shutdown_request(request)
             return

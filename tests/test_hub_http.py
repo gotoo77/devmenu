@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -230,6 +231,128 @@ def test_concurrency_limit_rejects_excess_requests_then_recovers(hub):
     assert request(hub, "/api/cards")[0] == 200
 
 
+def test_loopback_server_startup_does_not_depend_on_reverse_dns(tmp_path, monkeypatch):
+    def unavailable_resolver(*args):
+        raise AssertionError("Loopback startup must not call the system resolver")
+
+    monkeypatch.setattr(socket, "getfqdn", unavailable_resolver)
+    with running_hub(tmp_path) as server:
+        assert server.server_name == "127.0.0.1"
+        assert request(server, "/api/cards")[0] == 200
+
+
+def test_saturated_server_accepts_request_body_after_sending_503(hub):
+    acquired = []
+    try:
+        while hub.slots.acquire(blocking=False):
+            acquired.append(True)
+        with socket.create_connection(hub.server_address, timeout=3) as client:
+            # HTTP clients can send their body after the server has already
+            # rejected the headers. Closing with unread input can reset TCP.
+            client.sendall(
+                b"POST /api/services/video/start HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\nContent-Length: 2\r\n\r\n"
+            )
+            response = http.client.HTTPResponse(client)
+            try:
+                response.begin()
+                assert response.status == 503
+                assert response.read() == b""
+                client.sendall(b"{}")
+                client.shutdown(socket.SHUT_WR)
+                assert client.recv(1) == b""
+            finally:
+                response.close()
+    finally:
+        for _ in acquired:
+            hub.slots.release()
+    assert not hub.controller.calls
+    assert request(hub, "/api/cards")[0] == 200
+
+
+def test_saturated_server_drains_input_before_closing(hub, monkeypatch):
+    unread = []
+    closed = threading.Event()
+    original = hub.shutdown_request
+
+    def observe_close(connection):
+        # Inspect the real receive queue at the transport boundary. This
+        # catches unread data even on kernels that still deliver the 503.
+        connection.setblocking(False)
+        try:
+            unread.append(connection.recv(4096, socket.MSG_PEEK))
+        except BlockingIOError:
+            unread.append(None)
+        finally:
+            original(connection)
+            closed.set()
+
+    monkeypatch.setattr(hub, "shutdown_request", observe_close)
+    acquired = []
+    try:
+        while hub.slots.acquire(blocking=False):
+            acquired.append(True)
+        assert request(hub, "/api/cards")[0] == 503
+        assert closed.wait(3)
+        assert unread == [b""], "Rejected HTTP input must be drained before closing TCP"
+    finally:
+        for _ in acquired:
+            hub.slots.release()
+    assert request(hub, "/api/cards")[0] == 200
+
+
+@pytest.mark.parametrize("drip", [False, True])
+def test_saturated_server_bounds_drain_for_unfinished_clients(hub, monkeypatch, drip):
+    closed = threading.Event()
+    original = hub.shutdown_request
+
+    def observe_close(connection):
+        try:
+            original(connection)
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(hub, "shutdown_request", observe_close)
+    acquired = []
+    sender = None
+    stop = threading.Event()
+    try:
+        while hub.slots.acquire(blocking=False):
+            acquired.append(True)
+        with socket.create_connection(hub.server_address, timeout=3) as client:
+            if drip:
+
+                def send_slowly():
+                    while not stop.is_set():
+                        try:
+                            client.sendall(b"x")
+                        except OSError:
+                            return
+                        stop.wait(0.02)
+
+                sender = threading.Thread(target=send_slowly, daemon=True)
+                sender.start()
+            response = http.client.HTTPResponse(client)
+            try:
+                response.begin()
+                assert response.status == 503
+                assert response.read() == b""
+                # The peer remains open, optionally sending often enough to
+                # defeat a per-recv timeout. The total deadline must still win.
+                assert closed.wait(3), "An unfinished client blocked the accept loop"
+            finally:
+                response.close()
+    finally:
+        stop.set()
+        if sender:
+            sender.join(3)
+            assert not sender.is_alive()
+        for _ in acquired:
+            hub.slots.release()
+    assert not hub.controller.calls
+    assert request(hub, "/api/cards")[0] == 200
+
+
 def test_duplicate_host_origin_and_token_are_rejected(hub):
     headers = authenticated(hub)
     for key in ("Host", "Origin", "X-CSRF-Token"):
@@ -282,12 +405,17 @@ def test_sigint_during_start_does_not_interrupt_detached_control_client(tmp_path
     ready = tmp_path / "hub-ready"
     began = tmp_path / "control-began"
     finished = tmp_path / "control-finished"
+    release = tmp_path / "control-release"
+    stderr_path = tmp_path / "hub-stderr"
     fake_uv = tmp_path / "fake-uv"
     fake_uv.write_text(
         f"#!{sys.executable}\nimport sys,time\nfrom pathlib import Path\n"
         "if sys.argv[-1] == 'status':\n print('Serveur arrêté.'); sys.exit(1)\n"
         f"Path({str(began)!r}).write_text('began')\n"
-        "time.sleep(0.5)\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not Path({str(release)!r}).exists():\n"
+        " if time.monotonic() >= deadline: sys.exit('control release timed out')\n"
+        " time.sleep(0.02)\n"
         f"Path({str(finished)!r}).write_text('finished')\n"
         "print('Serveur démarré (PID 123).')\n",
         encoding="utf-8",
@@ -298,26 +426,48 @@ def test_sigint_during_start_does_not_interrupt_detached_control_client(tmp_path
     data["services"][0]["uv"] = str(fake_uv)
     (tmp_path / "services.json").write_text(json.dumps(data), encoding="utf-8")
     program = (
-        "import sys\nfrom pathlib import Path\nfrom devmenu.hub.config import Store\n"
+        "import sys,faulthandler\nfaulthandler.dump_traceback_later(3)\n"
+        "from pathlib import Path\nfrom devmenu.core.config import atomic_write\n"
+        "from devmenu.hub.config import Store\n"
         "from devmenu.hub.server import HubServer\nfrom devmenu.hub.services import Controller\n"
         "store=Store(Path(sys.argv[1]))\n"
         "with HubServer(store,port=0,controller=Controller(store.services,probe=lambda url:False)) as server:\n"
-        " Path(sys.argv[2]).write_text(str(server.server_port))\n"
+        " faulthandler.cancel_dump_traceback_later()\n"
+        " atomic_write(Path(sys.argv[2]),str(server.server_port))\n"
         " try: server.serve_forever()\n except KeyboardInterrupt: pass\n"
     )
     environment = dict(os.environ, PYTHONPATH=str(Path(devmenu.__file__).parent.parent))
-    child = subprocess.Popen(
-        [sys.executable, "-c", program, str(tmp_path), str(ready)],
-        env=environment,
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    # A file keeps stderr observable without a pipe that could fill and block.
+    with stderr_path.open("wb") as stderr:
+        child = subprocess.Popen(
+            [sys.executable, "-c", program, str(tmp_path), str(ready)],
+            env=environment,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+        )
+
+    def diagnostics():
+        return (
+            f"Hub returncode={child.poll()}, "
+            f"stderr:\n{stderr_path.read_text(encoding='utf-8', errors='replace')}"
+        )
+
+    def wait_for_marker(path, *, hub_running=True):
+        # Each phase has the original five-second bound; startup must not
+        # consume the time needed to observe the control client finishing.
+        deadline = time.monotonic() + 5
+        while not path.exists() and time.monotonic() < deadline:
+            if hub_running and child.poll() is not None:
+                break
+            time.sleep(0.02)
+        assert path.exists(), f"Missing {path.name}; {diagnostics()}"
+        if hub_running:
+            assert child.poll() is None, diagnostics()
+
     connection = None
     try:
-        deadline = time.monotonic() + 5
-        while not ready.exists() and child.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.02)
+        wait_for_marker(ready)
         port = int(ready.read_text())
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
         connection.request("GET", "/api/session")
@@ -334,15 +484,15 @@ def test_sigint_during_start_does_not_interrupt_detached_control_client(tmp_path
                 "Content-Type": "application/json",
             },
         )
-        while not began.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert began.exists()
+        wait_for_marker(began)
+        assert not finished.exists(), "Control client must wait until the Hub has exited"
         os.killpg(child.pid, signal.SIGINT)
-        assert child.wait(timeout=3) == 0
-        while not finished.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
+        assert child.wait(timeout=3) == 0, diagnostics()
+        release.write_text("release", encoding="utf-8")
+        wait_for_marker(finished, hub_running=False)
         assert finished.exists(), "Closing the Hub must not interrupt a detached start client"
     finally:
+        release.write_text("release", encoding="utf-8")
         if connection:
             connection.close()
         if child.poll() is None:
