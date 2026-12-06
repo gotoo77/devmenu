@@ -149,9 +149,13 @@ class Handler(BaseHTTPRequestHandler):
             "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         )
         self.send_header("Connection", "close")
-        self.end_headers()
         self.close_connection = True
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # The client disconnected before receiving the response.
+            return
 
     def _json(self, status: int, data: Any) -> None:
         body = (
