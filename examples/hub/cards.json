@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "service_id": "video",
+      "name": "Mon service vidéo",
+      "description": "Service local géré par une unité utilisateur dédiée.",
+      "category": "Transcription",
+      "icon": "🎬",
+      "order": 0
+    },
+    {
+      "service_id": "transcript",
+      "name": "Mon analyseur",
+      "description": "Service administré par le gestionnaire YT Transcript existant.",
+      "category": "Analyse",
+      "icon": "📝",
+      "order": 1
+    }
+  ]
+}

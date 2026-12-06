@@ -1,1 +1,5 @@
 include CHANGELOG.md
+include uv.lock
+include docs/hub.md
+recursive-include examples/hub *.json *.service
+include scripts/smoke_hub_browser.py scripts/smoke_hub_browser.cjs scripts/smoke_hub_wheel.py

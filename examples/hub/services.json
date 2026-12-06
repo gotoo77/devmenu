@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "services": [
+    {
+      "id": "video",
+      "backend": "systemd",
+      "unit": "devmenu-vid2txt.service",
+      "url": "http://127.0.0.1:8780",
+      "name": "Mon service vidéo",
+      "description": "Service local géré par une unité utilisateur dédiée.",
+      "category": "Transcription",
+      "icon": "🎬"
+    },
+    {
+      "id": "transcript",
+      "backend": "yt-transcript",
+      "cwd": "/home/UTILISATEUR/dev/yt_transcript",
+      "uv": "/home/UTILISATEUR/.local/bin/uv",
+      "data_dir": "/home/UTILISATEUR/.local/share/yt-transcript",
+      "url": "http://127.0.0.1:5001",
+      "name": "Mon analyseur",
+      "description": "Service administré par le gestionnaire YT Transcript existant.",
+      "category": "Analyse",
+      "icon": "📝"
+    }
+  ]
+}

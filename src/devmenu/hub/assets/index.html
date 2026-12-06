@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevMenu Hub</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div class="brand">D<span>›</span></div><div><p class="eyebrow">VOTRE ESPACE LOCAL</p><h1>DevMenu <span>Hub</span></h1><p class="subtitle">Vos applications, au même endroit.</p></div><span class="local">● &nbsp; LOOPBACK</span></header>
+  <main>
+    <div class="toolbar"><div><h2>Applications</h2><p id="summary">Chargement du registre local…</p></div><div class="toolbar-actions"><button id="refresh" type="button">↻ Actualiser</button><button id="manage" type="button" class="primary">Gérer les cartes</button></div></div>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <section id="cards" class="cards" aria-label="Applications enregistrées"></section>
+    <p id="empty" hidden>Aucune carte affichée. Utilisez « Gérer les cartes » pour en ajouter.</p>
+    <footer>États actualisés toutes les 5 secondes. Le processus et la disponibilité HTTP sont contrôlés séparément.<br>Fermer le Hub laisse vos applications en cours d’exécution.</footer>
+  </main>
+  <dialog id="logs-dialog"><div class="dialog-heading"><h2 id="logs-title">Logs</h2><button id="close-logs" type="button">Fermer</button></div><p id="logs-info"></p><pre id="logs-output"></pre></dialog>
+  <dialog id="manage-dialog"><div class="dialog-heading"><div><p class="eyebrow">PERSONNALISATION</p><h2>Vos cartes</h2></div><button id="close-manage" type="button">Fermer</button></div><p>Sélectionnez les services à afficher et personnalisez leur présentation. Les définitions exécutables restent dans le registre local de confiance.</p><form id="cards-form"><div id="card-editors"></div><p id="save-error" role="alert"></p><button class="primary" id="save-cards" type="submit">Enregistrer</button></form></dialog>
+</body>
+</html>

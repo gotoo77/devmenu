@@ -81,6 +81,7 @@ dev = [
 [project.scripts]
 devmenu        = "devmenu.main:main"
 devmenu-wizard = "devmenu.tui.wizard:main"
+devmenu-hub    = "devmenu.hub.cli:main"
 
 # ── URLs ──────────────────────────────────────────────────────────────────
 [project.urls]
@@ -97,6 +98,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "devmenu" = ["py.typed"]   # marqueur PEP 561 pour mypy
+"devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js"]
 
 # ════════════════════════════════════════════════════════════
 # Ruff — linter + formatter

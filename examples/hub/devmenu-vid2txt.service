@@ -1,0 +1,16 @@
+# Modèle générique uniquement. L'installateur CLI résout et vérifie les chemins.
+# Pas de section [Install] : aucune activation au boot.
+[Unit]
+Description=DevMenu Vid2Txt web local
+
+[Service]
+Type=exec
+WorkingDirectory=%h/dev/gotoo_vid2txt
+ExecStart=%h/dev/gotoo_vid2txt/target/release/gotoo-vid2txt-web --yt-dlp-bin %h/.local/bin/yt-dlp-vid2txt --whisper-bin %h/dev/whisper.cpp/build-cuda/bin/whisper-cli --model %h/dev/whisper.cpp/models/ggml-small.bin
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+Restart=no
+KillMode=control-group
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+UMask=0077
