@@ -33,6 +33,8 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          git config --local user.name "github-actions"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
           cog --version
           cog verify "feat(hub): add test feature"
           if cog verify "not a conventional commit"; then
