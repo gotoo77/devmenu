@@ -111,10 +111,10 @@ class CursesTheme(ConsoleTheme):
         p(_CP["title"], curses.COLOR_CYAN, -1)
         p(_CP["success"], curses.COLOR_GREEN, -1)
         p(_CP["warning"], curses.COLOR_YELLOW, -1)
-        p(_CP["info"], curses.COLOR_MAGENTA, -1)
-        p(_CP["text"], curses.COLOR_WHITE, -1)
-        p(_CP["selected"], curses.COLOR_BLACK, curses.COLOR_GREEN)
-        p(_CP["dim"], curses.COLOR_BLACK, -1)
+        p(_CP["info"], -1, -1)
+        p(_CP["text"], -1, -1)
+        p(_CP["selected"], -1, -1)
+        p(_CP["dim"], -1, -1)
         p(_CP["profile_dev"], curses.COLOR_GREEN, -1)
         p(_CP["profile_warn"], curses.COLOR_YELLOW, -1)
         p(_CP["profile_prod"], curses.COLOR_RED, -1)
@@ -126,7 +126,7 @@ class CursesTheme(ConsoleTheme):
         import curses
 
         idx = _CP.get(name, _CP["text"])
-        return curses.color_pair(idx)
+        return curses.color_pair(idx) | (curses.A_REVERSE if name == "selected" else 0)
 
     def profile_pair(self, profile_name: str) -> int:
         """Retourne la paire de couleur adaptée au nom du profil."""

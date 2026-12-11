@@ -21,7 +21,9 @@ def main() -> None:
     args = parser.parse_args()
     wheel = args.wheel.resolve()
     with zipfile.ZipFile(wheel) as archive:
-        for asset in ("index.html", "style.css", "app.js"):
+        for asset in (
+            "index.html", "style.css", "app.js", "logo-devmenu.svg", "logo-devmenu-hub.svg", "favicon.ico"
+        ):
             assert f"devmenu/hub/assets/{asset}" in archive.namelist()
         example = next(
             name
@@ -97,6 +99,9 @@ def main() -> None:
                 ("/", "text/html"),
                 ("/app.js", "text/javascript"),
                 ("/style.css", "text/css"),
+                ("/logo-devmenu-hub.svg", "image/svg+xml"),
+                ("/favicon.svg", "image/svg+xml"),
+                ("/favicon.ico", "image/x-icon"),
             ):
                 connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
                 try:

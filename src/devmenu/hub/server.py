@@ -179,9 +179,12 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self) -> None:
         path = self.path
         assets = {
-            "/": ("index.html", "text/html"),
-            "/app.js": ("app.js", "text/javascript"),
-            "/style.css": ("style.css", "text/css"),
+            "/": ("index.html", "text/html; charset=utf-8"),
+            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/style.css": ("style.css", "text/css; charset=utf-8"),
+            "/logo-devmenu-hub.svg": ("logo-devmenu-hub.svg", "image/svg+xml"),
+            "/favicon.svg": ("logo-devmenu-hub.svg", "image/svg+xml"),
+            "/favicon.ico": ("favicon.ico", "image/x-icon"),
         }
         if path in assets:
             if self.command != "GET":
@@ -190,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(
                 200,
                 files("devmenu.hub").joinpath("assets", name).read_bytes(),
-                f"{mime}; charset=utf-8",
+                mime,
             )
             return
         if path == "/api/session":

@@ -98,7 +98,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "devmenu" = ["py.typed"]   # marqueur PEP 561 pour mypy
-"devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js"]
+"devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js", "assets/*.svg", "assets/*.ico"]
 
 [tool.setuptools.data-files]
 "share/devmenu/examples/hub" = ["examples/hub/.devmenu-hub.json", "examples/hub/devmenu-hub.service"]
