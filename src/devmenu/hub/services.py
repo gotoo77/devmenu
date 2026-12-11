@@ -255,6 +255,7 @@ class Controller:
         native_systemd_scope: bool = False,
     ) -> None:
         self.services = services
+        self.native_systemd_scope = native_systemd_scope
         self._reads = _ReadControls()
         self.runner = runner
         self.read_runner: Runner = self._reads.run if runner is run_bounded else runner
@@ -262,15 +263,28 @@ class Controller:
         self.locks = {sid: threading.Lock() for sid in services}
         self.cache: dict[str, dict[str, Any]] = {}
         self.errors: dict[str, str] = {}
-        self.native = {
+        self.native = self._native_processes(services)
+
+    def _native_processes(self, services: dict[str, Service]) -> dict[str, NativeProcess]:
+        return {
             sid: NativeProcess(
                 Path(service.executable),
                 Path(service.working_directory),
-                systemd_scope=native_systemd_scope,
+                systemd_scope=self.native_systemd_scope,
             )
             for sid, service in services.items()
             if service.backend == "native-windows"
         }
+
+    def extend_catalog(self, services: dict[str, Service]) -> None:
+        """Publish only additions. Existing process handles and locks stay live."""
+        if any(services.get(sid) != old for sid, old in self.services.items()):
+            raise ControlError("Catalogue incompatible.")
+        added = {sid: s for sid, s in services.items() if sid not in self.services}
+        native = self._native_processes(added)
+        self.locks.update({sid: threading.Lock() for sid in added})
+        self.native.update(native)
+        self.services = services
 
     def close_reads(self) -> bool:
         return self._reads.close()

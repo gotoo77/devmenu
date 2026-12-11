@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -16,6 +17,7 @@ from typing import Any
 
 from devmenu.build_info import build_info
 from devmenu.hub.config import MAX_CONFIG, ConfigError, Store, decode_json
+from devmenu.hub.registration import check_collisions
 from devmenu.hub.services import Busy, ControlError, Controller
 from devmenu.hub.vid2txt_identity import UNIT, observe
 
@@ -41,12 +43,39 @@ class HubServer(ThreadingHTTPServer):
     ) -> None:
         self.store = store
         self.build = {**build_info(), "mode": "systemd" if systemd_managed else "foreground"}
-        self.controller = controller or Controller(store.services)
+        self.controller = controller or Controller(
+            store.services, native_systemd_scope=systemd_managed
+        )
         self.token = secrets.token_urlsafe(32)
         self.identity_lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(16)
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
+
+    def reload_catalog(self) -> dict[str, Any]:
+        # Serialize with card saves and other reloads, never with service actions.
+        with self.store.lock:
+            candidate = Store(self.store.cards_path.parent)
+            services = candidate.services
+            check_collisions(services)
+            current = self.store.services
+            if any(services.get(sid) != old for sid, old in current.items()):
+                raise ConfigError("Modification ou suppression détectée. Redémarrage requis.")
+            added = services.keys() - current.keys()
+            for sid in added:
+                backend = services[sid].backend
+                if backend not in ("systemd", "native-windows"):
+                    raise ConfigError("Ajout limité aux unités systemd et applications Windows.")
+                if (
+                    backend == "native-windows"
+                    and self.build["mode"] == "systemd"
+                    and not os.access("/usr/bin/systemd-run", os.X_OK)
+                ):
+                    raise ConfigError("systemd-run requis pour les applications natives.")
+            if added:
+                self.controller.extend_catalog(services)
+                self.store.services = services
+            return {"added": len(added), "catalog": self.store.catalog()}
 
     def server_bind(self) -> None:
         # HTTPServer.server_bind performs reverse DNS, which can stall even
@@ -217,16 +246,23 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/catalog/reload":
+            if self.command != "POST":
+                raise HTTPError(405, "Rechargement par POST uniquement.")
+            if self._body() != {}:
+                raise HTTPError(400, "Rechargement sans arguments uniquement.")
+            self._json(200, self.server.reload_catalog())
+            return
         if path == "/api/cards":
             if self.command == "PUT":
                 self.server.store.save_cards(self._body())
             elif self.command != "GET":
                 raise HTTPError(405, "Méthode refusée.")
-            cards = self.server.store.cards()
-            catalog = self.server.store.catalog()
-            identity_ids = [
-                sid for sid, service in self.server.store.services.items() if service.unit == UNIT
-            ]
+            with self.server.store.lock:
+                cards = self.server.store.cards()
+                catalog = self.server.store.catalog()
+                services = self.server.store.services
+            identity_ids = [sid for sid, service in services.items() if service.unit == UNIT]
             # Share the validator's Unicode identity without changing stored presentation data.
             tag_keys = {tag: tag.casefold() for service in catalog for tag in service["tags"]}
             tag_keys.update(

@@ -244,7 +244,14 @@ est une erreur. Ne pas mettre YT Transcript sous double supervision.
 
 Répertoire : `$XDG_CONFIG_HOME/devmenu-hub`, défaut `~/.config/devmenu-hub`.
 Override opérateur : `devmenu-hub --config-dir /chemin/absolu serve`.
-Le registre est chargé au lancement ; redémarrer le Hub après modification.
+Le Hub charge le registre au lancement. Après un ajout local, ouvrir « Ajouter une application »
+puis « Recharger le catalogue ». Le bouton « Actualiser » reste réservé aux états.
+Le Hub relit le registre sur demande (`POST /api/catalog/reload`, corps JSON `{}`, Origin et
+jeton CSRF requis). Il valide le registre et les cartes avant de rendre les ajouts disponibles.
+Seuls les ajouts systemd et native-windows sont acceptés à chaud. Une collision, une définition
+modifiée ou supprimée, ou un registre invalide bloque tout le lot. Le catalogue actif reste
+inchangé. Pour modifier ou retirer un service, prévoir un redémarrage du Hub.
+Le rechargement ne lance aucun service et ne réécrit ni le registre ni les cartes.
 
 - `services.json` : schéma 1, registre de confiance **édité localement seulement**.
   Chaque service a `id`, `backend`, `name`, `description`, `category`,
@@ -266,8 +273,8 @@ Le registre est chargé au lancement ; redémarrer le Hub après modification.
   masqué, remettre sa carte.
 
 « Ajouter une application » ouvre l'aide intégrée : manifeste à adapter,
-`register --dry-run` puis `--apply` dans un terminal, redémarrage du processus
-Hub avec la même configuration, rechargement de la page et sélection de la
+`register --dry-run` puis `--apply` dans un terminal, rechargement du
+catalogue avec la même configuration et sélection de la
 nouvelle carte. Aucun enregistrement de commande depuis le navigateur.
 Les configurations P0.1/P0.2 restent lisibles sans migration ; les anciens
 exécutables peuvent refuser le nouveau champ `personal_tags` une fois utilisé.
@@ -434,7 +441,7 @@ Exemple de manifeste :
 ```
 
 Utiliser le workflow habituel : `register --dry-run`, `register --apply`,
-redémarrage du Hub et sélection de la carte.
+« Recharger le catalogue » et sélection de la carte.
 
 ### Contrat
 

@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const labels = {active: "Actif", stopped: "Arrêté", transitioning: "En transition", unavailable: "Indisponible", error: "Erreur", unknown: "Non observé"};
 let token = "", cards = [], catalog = [], tagKeys = {}, polling = false, savingCards = false;
-let offline = false;
+let offline = false, reloading = false;
 const views = new Map(), pending = new Set();
 
 function node(tag, className, text) {
@@ -183,6 +183,7 @@ function connectionLost(lost) {
   offline = lost;
   $("connection").hidden = !lost;
   $("manage").disabled = lost;
+  $("reload-catalog").disabled = lost || reloading;
   $("save-cards").disabled = lost || savingCards;
   views.forEach(updateButtons);
 }
@@ -480,6 +481,7 @@ async function refresh() {
 }
 
 function manageCards() {
+  $("catalog-result").textContent = "";
   $("card-editors").replaceChildren();
   $("save-error").textContent = "";
   for (const [index, service] of catalog.entries()) {
@@ -558,7 +560,35 @@ $("close-logs").addEventListener("click", () => $("logs-dialog").close());
 $("close-manage").addEventListener("click", () => { if (!savingCards) $("manage-dialog").close(); });
 $("manage-dialog").addEventListener("cancel", (event) => { if (savingCards) event.preventDefault(); });
 $("manage").addEventListener("click", manageCards);
-$("add-application").addEventListener("click", () => $("add-dialog").showModal());
+$("add-application").addEventListener("click", () => {
+  $("reload-status").textContent = "";
+  $("add-dialog").showModal();
+});
+$("add-dialog").addEventListener("cancel", event => { if (reloading) event.preventDefault(); });
+$("reload-catalog").addEventListener("click", async () => {
+  if (offline || reloading) return;
+  const status = $("reload-status");
+  reloading = true;
+  $("reload-catalog").disabled = true;
+  $("close-add").disabled = true;
+  status.textContent = "Lecture du catalogue…";
+  try {
+    const data = await api("/api/catalog/reload", "POST", {});
+    // Existing definitions cannot change. Keep live cards, filters and pending controls.
+    catalog = data.catalog;
+    $("add-dialog").close();
+    manageCards();
+    $("catalog-result").textContent = data.added
+      ? `Applications ajoutées au catalogue : ${data.added}. Cochez celles à afficher.`
+      : "Catalogue à jour. Sélectionnez les applications à afficher.";
+  } catch (error) {
+    status.textContent = `Rechargement non confirmé. ${error.message}`;
+  } finally {
+    reloading = false;
+    $("reload-catalog").disabled = offline;
+    $("close-add").disabled = false;
+  }
+});
 $("close-add").addEventListener("click", () => $("add-dialog").close());
 $("refresh").addEventListener("click", refresh);
 $("manage").disabled = true;
@@ -587,6 +617,7 @@ $("reset-filters").addEventListener("click", () => {
     tagKeys = data.tag_keys;
     renderCards(data.identity_service_ids);
     $("manage").disabled = false;
+    $("reload-catalog").disabled = false;
     await refresh();
     setInterval(refresh, 5000);
   } catch (error) { notice(`Hub indisponible : ${error.message}`, true); }

@@ -94,20 +94,18 @@ def main() -> None:
             definition = next(item for item in definitions if item["url"] == url)
             return states[definition["unit"]]
 
-        # Register while the first Hub is serving, verify it does not hot-reload,
-        # then actually stop it and start a second server with the updated store.
-        with HubServer(
-            store, port=0, controller=Controller(store.services, runner=runner, probe=probe)
-        ) as first:
-            initial_thread = threading.Thread(target=first.serve_forever, daemon=True)
-            initial_thread.start()
+        # Register on disk while the Hub runs. Only an explicit reload may add the service.
+        controller = Controller(store.services, runner=runner, probe=probe)
+        with HubServer(store, port=0, controller=controller) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
             try:
                 for mode in ("--dry-run", "--apply"):
                     assert (
                         hub_cli(["--config-dir", str(directory), "register", str(manifest), mode])
                         == 0
                     )
-                connection = http.client.HTTPConnection("127.0.0.1", first.server_port, timeout=5)
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                 try:
                     connection.request("GET", "/api/cards")
                     response = connection.getresponse()
@@ -116,18 +114,8 @@ def main() -> None:
                 finally:
                     connection.close()
                 assert store.cards_path.read_bytes() == before_cards
-            finally:
-                first.shutdown()
-                initial_thread.join(3)
-        store = Store(directory)
-        assert len(store.catalog()) == 3 and len(store.cards()) == 2
-        definitions.append(third)
-        states[third["unit"]] = False
-        controller = Controller(store.services, runner=runner, probe=probe)
-        with HubServer(store, port=0, controller=controller) as server:
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
+                definitions.append(third)
+                states[third["unit"]] = False
                 subprocess.run(
                     [
                         "node",
@@ -143,10 +131,27 @@ def main() -> None:
             finally:
                 server.shutdown()
                 thread.join(3)
+        store = Store(directory)
+        assert len(store.catalog()) == 3 and len(store.cards()) == 2
+        # The same catalog and selection also survive a fresh server instance.
+        with HubServer(store, port=0) as restarted:
+            thread = threading.Thread(target=restarted.serve_forever, daemon=True)
+            thread.start()
+            client = http.client.HTTPConnection("127.0.0.1", restarted.server_port, timeout=5)
+            try:
+                client.request("GET", "/api/cards")
+                response = client.getresponse()
+                assert response.status == 200
+                saved = json.loads(response.read())
+                assert saved["catalog"] == store.catalog() and saved["cards"] == store.cards()
+            finally:
+                client.close()
+                restarted.shutdown()
+                thread.join(3)
         assert store.cards()[0]["name"] == "Carte <script>window.hubXss=true</script>"
         assert not any(states.values()), "Browser smoke must leave its fake services stopped"
     print(
-        "PASS: third manifest/register/restart/select/controls; filters, pending state, text safety, desktop/mobile, persistence"
+        "PASS: third manifest/register/reload/select/controls; filters, pending state, text safety, desktop/mobile, persistence"
     )
 
 

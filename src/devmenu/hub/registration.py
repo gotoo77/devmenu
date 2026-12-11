@@ -25,7 +25,7 @@ def parse_manifest(data: Any) -> Service:
     return service
 
 
-def _check_collisions(services: dict[str, Service]) -> None:
+def check_collisions(services: dict[str, Service]) -> None:
     # P0.1 loading stays compatible. Registration requires an unambiguous
     # current and resulting registry, across both supported backends.
     endpoints: set[str] = set()
@@ -112,18 +112,18 @@ def register_manifest(directory: Path, manifest_path: Path, *, apply: bool) -> s
             raise ConfigError(
                 "Registre modifié pendant la lecture ; réessayer sans édition concurrente."
             )
-        _check_collisions(services)
+        check_collisions(services)
         existing = services.get(candidate.id)
         if existing is not None and existing != candidate:
             raise ConfigError("Identifiant déjà enregistré avec une définition différente.")
         if existing is not None:
             return "NO-OP : définition identique, registre conservé."
         current["services"].append(definition)
-        _check_collisions(parse_registry(current))  # Whole-registry validation and count limit.
+        check_collisions(parse_registry(current))  # Whole-registry validation and count limit.
         serialized = json.dumps(current, ensure_ascii=False, indent=2) + "\n"
         if len(serialized.encode("utf-8")) > MAX_CONFIG:
             raise ConfigError("Registre résultant trop volumineux (64 Kio UTF-8 maximum).")
         if apply:
             atomic_write(path, serialized, newline="\n")
-            return "AJOUT effectué. Redémarrer le Hub puis sélectionner la carte dans Gérer les cartes."
+            return "AJOUT effectué. Dans le Hub, ouvrir « Ajouter une application » puis « Recharger le catalogue »."
         return "AJOUT proposé (dry-run), aucun fichier modifié."

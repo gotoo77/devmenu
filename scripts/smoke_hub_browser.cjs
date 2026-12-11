@@ -104,8 +104,19 @@ const {chromium} = require(modulePath);
     await page.locator("#search").fill("révisé");
     assert.equal(await page.locator(".card:visible").count(), 1);
     await page.locator("#reset-filters").click();
-    // Registering preserves selected cards; a restarted Hub offers the third one.
+    // Registering on disk and refreshing statuses never reload the registry.
     await page.locator("#manage").click();
+    assert.equal(await page.locator(".editor").count(), 2);
+    await page.locator("#close-manage").click();
+    const beforeReload = await page.evaluate(async () => (await fetch("/api/cards")).json());
+    await page.locator("#add-application").click();
+    await page.locator("#reload-catalog").click();
+    await page.locator("#manage-dialog").waitFor();
+    assert.equal(await page.locator(".editor").count(), 3);
+    const afterReload = await page.evaluate(async () => (await fetch("/api/cards")).json());
+    assert.deepEqual(afterReload.cards, beforeReload.cards);
+    assert.equal(afterReload.catalog.length, 3);
+    assert.equal(await page.locator('.editor[data-id="third"] [type="checkbox"]').isChecked(), false);
     await page.locator('.editor[data-id="third"] [type="checkbox"]').check();
     const thirdEditor = page.locator('.editor[data-id="third"]');
     assert.ok((await thirdEditor.locator(".manifest-tags").textContent()).includes("Python"));
