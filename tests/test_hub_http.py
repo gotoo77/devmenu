@@ -55,7 +55,9 @@ class FakeController:
 def running_hub(tmp_path, controller=None):
     (tmp_path / "services.json").write_text(json.dumps(registry(tmp_path)))
     server = HubServer(Store(tmp_path), port=0, controller=controller or FakeController())
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     try:
         yield server
@@ -116,7 +118,9 @@ def test_catalog_exposes_normalized_tags_without_technical_definition(tmp_path):
     (tmp_path / "services.json").write_text(json.dumps(data))
     store = Store(tmp_path)
     with HubServer(store, port=0, controller=FakeController()) as server:
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
         thread.start()
         try:
             status, _, raw = request(server, "/api/cards")
