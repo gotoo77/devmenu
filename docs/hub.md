@@ -6,7 +6,8 @@ Les intégrations et protections P0.1 décrites ci-dessous restent applicables.
 Le Hub est un nouveau point d'entrée ; `devmenu` et `devmenu-wizard` conservent
 leurs contrats. Python 3.11+, aucune nouvelle dépendance runtime ou modification
 du lockfile. Serveur au premier plan sur **http://127.0.0.1:8790** uniquement.
-Les services web survivent à la fermeture ou au redémarrage du Hub.
+Les services web disposent de leur propre gestionnaire. Le lancement au premier
+plan reste le mode par défaut. P0.5 ajoute un mode systemd utilisateur explicite.
 Le suivi natif Windows est limité à la session courante.
 
 ## Installation locale explicite
@@ -25,7 +26,8 @@ uv run --locked devmenu-hub
 La dernière ligne est la **commande unique de lancement** après configuration.
 Ouvrir http://127.0.0.1:8790 dans le navigateur Windows. Garder un seul terminal
 pour le Hub ; aucun terminal dédié par application. Ctrl+C quitte le Hub.
-Aucun `sudo`, `enable`, linger ou démarrage Windows n'est nécessaire ou ajouté.
+Pour ce mode au premier plan, aucun `sudo`, `enable`, linger ou démarrage
+Windows n'est nécessaire ou ajouté. Le mode systemd est décrit plus bas.
 
 `init` inscrit les deux applications, résout `$HOME` et `uv`, utilise
 `$XDG_DATA_HOME/yt-transcript` ou `~/.local/share/yt-transcript` pour les données
@@ -68,7 +70,132 @@ devmenu-hub
 `--force` remplace l'installation **de l'outil DevMenu** : l'utiliser seulement
 si ce remplacement est voulu. Les fichiers de configuration restent séparés.
 
-## Les deux intégrations
+## P0.5 : Hub persistant sous systemd utilisateur (optionnel)
+
+Le lancement au premier plan reste inchangé. Pour superviser le Hub lui-même
+avec systemd, utiliser `devmenu-hub serve --systemd-managed`. Ce mode refuse
+le backend historique `yt-transcript` avant l'ouverture du port. Si le catalogue
+contient des applications natives Windows, `/usr/bin/systemd-run` doit être
+exécutable. Un gestionnaire systemd utilisateur opérationnel est nécessaire.
+
+### Préparer les applications web
+
+Chaque application web doit avoir son propre gestionnaire indépendant. Ne pas
+lier son cycle de vie à celui du Hub (`PartOf=`, `BindsTo=` ou équivalent).
+Les unités existantes de Vid2Txt, PotoPlanner et FGH Monitor n'ont pas besoin
+d'être modifiées pour ce principe.
+
+Pour YT Transcript, conserver le backend historique en mode premier plan ou
+migrer explicitement vers une unité dédiée. Exemple de commande foreground
+pour un checkout dont l'environnement virtuel est déjà installé :
+
+```text
+%h/dev/yt_transcript/.venv/bin/python -m yt_transcript --data-dir %h/.local/share/yt-transcript serve --host 127.0.0.1 --port 5001
+```
+
+Cette commande est à adapter aux chemins réels et à placer dans `ExecStart`
+d'une unité utilisateur indépendante (`Type=exec`, `KillMode=control-group`,
+`WorkingDirectory` correspondant au dépôt, journal et arrêt borné). Avant
+migration : terminer les tâches en cours, fermer le Hub, relever le gestionnaire
+et le répertoire de données, sauvegarder le registre et les cartes. Arrêter
+l'instance historique avec sa propre CLI, vérifier que le port est libre, puis
+sauvegarder les données à l'arrêt et vérifier la base SQLite. Ne jamais lancer
+les deux gestionnaires sur les mêmes données. Vérifier la disponibilité HTTP,
+l'identité de la nouvelle instance et la conservation de l'historique avant de
+valider la bascule.
+
+Dans le registre local de confiance, conserver `id`, URL et présentation de la
+carte YT ; remplacer son backend par `systemd`, ajouter `unit` (par exemple
+`devmenu-yt-transcript.service`) et retirer `cwd`, `uv`, `data_dir` de cette
+entrée. Valider le registre et le remplacer atomiquement, en conservant une
+sauvegarde. Ne plus utiliser `start`, `stop`, `restart` de l'ancienne CLI sur
+ces données. En cas d'échec, arrêter l'unité candidate, vérifier l'absence de
+listener, restaurer le registre sauvegardé et reprendre l'ancien gestionnaire.
+Ne pas restaurer une base de données par-dessus un serveur actif. Le retour
+arrière doit être vérifié avant de le considérer comme acquis.
+
+### Installer et utiliser le Hub
+
+Le modèle [`examples/hub/devmenu-hub.service`](../examples/hub/devmenu-hub.service)
+suppose un checkout stable dans `~/dev/devmenu` et son `.venv` synchronisé.
+Adapter les chemins avant installation si nécessaire. Le modèle utilise le
+répertoire de configuration par défaut de l'environnement du gestionnaire
+systemd utilisateur ; en cas de configuration XDG personnalisée, vérifier le
+chemin effectivement chargé ou préciser `--config-dir` avant `serve`.
+Aucun installateur automatique ni changement de linger n'est effectué.
+
+Fermer tout Hub foreground et vérifier que le port 8790 est libre. Ne pas
+écraser une unité locale existante. Depuis le checkout stable :
+
+```bash
+(
+set -euo pipefail
+cd "$HOME/dev/devmenu"
+uv sync --locked
+unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+mkdir -p "$unit_dir"
+if test -e "$unit_dir/devmenu-hub.service" || test -L "$unit_dir/devmenu-hub.service"; then
+    echo "Unité existante : vérifier son contenu avant toute modification."
+    exit 1
+fi
+install -m 0600 examples/hub/devmenu-hub.service "$unit_dir/devmenu-hub.service"
+systemd-analyze --user verify "$unit_dir/devmenu-hub.service"
+systemctl --user daemon-reload
+systemctl --user start devmenu-hub.service
+)
+```
+
+L'accès reste strictement local sur `http://127.0.0.1:8790/`. Commandes de
+cycle de vie :
+
+```bash
+systemctl --user status devmenu-hub.service
+systemctl --user restart devmenu-hub.service
+journalctl --user -u devmenu-hub.service -n 100 --no-pager
+systemctl --user stop devmenu-hub.service
+```
+
+Après recette, l'opérateur peut activer explicitement l'unité avec
+`systemctl --user enable devmenu-hub.service` et la désactiver avec `disable`.
+Cela concerne le démarrage du gestionnaire utilisateur, pas le lancement de
+WSL par Windows. Linger éventuel et durée de vie de la distribution WSL restent
+à vérifier ; aucune garantie de survie à `wsl --shutdown`, à la fermeture de
+session Windows ou à un arrêt de la machine.
+
+### Cycle de vie des applications natives et limites
+
+En mode systemd, chaque lancement natif passe par `systemd-run --user --scope`
+avec un nom unique `devmenu-native-<uuid>.scope`, un argv fixe sans shell et
+l'environnement filtré déjà utilisé par le Hub. Les applications lancées dans
+un scope établi sont indépendantes du cgroup du Hub. `Popen.poll()` suit le
+lanceur synchrone et son code de sortie. Une erreur de création du scope ne
+provoque aucun fallback vers un lancement direct. L'état actif initial peut
+précéder la création effective du scope ; la survie pendant cette fenêtre de
+lancement n'est pas garantie. Les codes non nuls peuvent aussi correspondre
+à un échec du lanceur, et pas uniquement à un échec de l'application.
+
+La prévention des doubles lancements et les codes de sortie restent limités
+à la session courante du Hub. Après son redémarrage, une application native
+encore ouverte peut apparaître « Non observé » ; ne pas la relancer. Fermer
+les applications Windows normalement. Pas de découverte externe, de reprise
+des handles, d'arrêt forcé ou de persistance du suivi dans P0.5.
+
+Le Hub conserve `KillMode=control-group`, `KillSignal=SIGINT` et un arrêt borné.
+Les clients temporaires ne doivent pas être rendus persistants pour contourner
+le nettoyage. En cas de redémarrage pendant une mutation, contrôler l'état
+réel de l'unité concernée ; l'achèvement de la mutation n'est pas garanti.
+
+### Qualification et recette
+
+Vérifier sur WSL réel : six cartes, quatre services web, historique et journaux
+YT, lancement et fermeture normale des deux applications Windows, puis
+redémarrage du Hub avec les deux jeux ouverts et contrôle de leur survie. Après
+fermeture normale, vérifier que les scopes expérimentaux ne sont plus actifs.
+Les tests unitaires avec mocks ne remplacent pas cette recette systemd/Interop.
+Les tests pidfd de régression doivent également être exécutés sur un Python
+compatible (les skips liés à l'interpréteur local ne sont pas des PASS).
+
+## Les deux intégrations historiques
 
 **Vid2Txt** : `devmenu-vid2txt.service`, unité systemd utilisateur dédiée, serveur
 au premier plan, répertoire `~/dev/gotoo_vid2txt`, chemins absolus vérifiés pour
@@ -88,7 +215,8 @@ Un ancien Vid2Txt lancé à la main ne sera jamais arrêté par le Hub. Si le po
 de lancement d'origine avant de démarrer l'unité. Le Hub ne tue rien par port
 ni par nom. Arrêter l'unité arrête son cgroup et ses descendants.
 
-**YT Transcript** : réutilisation de la CLI appelée par `launch.sh`, sans unité
+**YT Transcript (mode historique au premier plan)** : réutilisation de la CLI
+appelée par `launch.sh`, sans unité
 systemd supplémentaire. Le Hub appelle argv, sans shell :
 
 ```text
@@ -174,7 +302,11 @@ le groupe POSIX du client de lecture est aussi interrompu.
 À la fermeture du Hub, les clients de lecture `status` et `logs` sont annulés
 et leur nettoyage est attendu jusqu'à 3 s. Si ce délai est dépassé, un
 avertissement est journalisé et le Hub quitte. Les mutations déjà engagées
-restent détachées ; les serveurs et applications ne sont pas arrêtés.
+restent détachées lors de la fermeture au premier plan. Sous systemd, les
+clients de mutation encore présents dans le cgroup du Hub peuvent être
+interrompus : vérifier le résultat auprès du gestionnaire après redémarrage.
+Les unités applicatives indépendantes et les scopes natifs déjà établis ne
+sont pas arrêtés par le seul arrêt du Hub.
 La dernière erreur de mutation reste visible jusqu'à une opération réussie.
 
 Délais : statuts/logs 5 s, contrôles systemd 25 s, contrôles YT 65 s (couvrant

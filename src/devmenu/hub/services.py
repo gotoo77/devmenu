@@ -251,6 +251,8 @@ class Controller:
         services: dict[str, Service],
         runner: Runner = run_bounded,
         probe: Callable[[str], bool] = probe_http,
+        *,
+        native_systemd_scope: bool = False,
     ) -> None:
         self.services = services
         self._reads = _ReadControls()
@@ -264,6 +266,7 @@ class Controller:
             sid: NativeProcess(
                 Path(service.executable),
                 Path(service.working_directory),
+                systemd_scope=native_systemd_scope,
             )
             for sid, service in services.items()
             if service.backend == "native-windows"
