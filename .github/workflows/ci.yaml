@@ -126,7 +126,7 @@ jobs:
         run: uv run --locked --extra dev --extra all python scripts/smoke_hub_wheel.py dist/*.whl --expect-commit "$GITHUB_SHA"
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: dist-${{ github.sha }}
           path: dist/
