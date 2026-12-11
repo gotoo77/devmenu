@@ -117,10 +117,13 @@ jobs:
         run: uv sync --locked --extra dev --extra all
 
       - name: Build wheel + sdist
-        run: uv run --locked --extra dev --extra all python -m build --no-isolation
+        run: uv run --locked --extra dev --extra all python scripts/build_release.py --outdir dist
 
       - name: Check dist with twine
         run: uv run --locked --extra dev --extra all twine check dist/*
+
+      - name: Smoke installed wheel and provenance
+        run: uv run --locked --extra dev --extra all python scripts/smoke_hub_wheel.py dist/*.whl --expect-commit "$GITHUB_SHA"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v6

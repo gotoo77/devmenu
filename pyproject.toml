@@ -97,7 +97,7 @@ Changelog  = "https://github.com/gotoo77/devmenu/blob/main/CHANGELOG.md"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"devmenu" = ["py.typed"]   # marqueur PEP 561 pour mypy
+"devmenu" = ["py.typed", "_build_info.json"]   # marqueur PEP 561 pour mypy
 "devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js", "assets/*.svg", "assets/*.ico"]
 
 [tool.setuptools.data-files]

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from devmenu.build_info import version_text
 from devmenu.hub.config import ConfigError, Store, config_directory, install_file, parse_registry
 from devmenu.hub.registration import register_manifest
 from devmenu.hub.server import HubServer
@@ -134,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Répertoire de confiance (défaut : XDG_CONFIG_HOME/devmenu-hub)",
     )
+    parser.add_argument("--version", action="store_true", help="Afficher la version et le build")
     parser.set_defaults(port=8790, systemd_managed=False)
     commands = parser.add_subparsers(dest="command")
     init = commands.add_parser(
@@ -167,6 +169,9 @@ def main(argv: list[str] | None = None) -> int:
         "sans backend YT historique",
     )
     args = parser.parse_args(argv)
+    if args.version:
+        print(f"DevMenu Hub {version_text()}")
+        return 0
     try:
         if args.command == "install-vid2txt-unit":
             install_vid2txt_unit()
@@ -192,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
             ) and not os.access("/usr/bin/systemd-run", os.X_OK):
                 raise ConfigError("Mode systemd : /usr/bin/systemd-run indisponible.")
             controller = Controller(store.services, native_systemd_scope=True)
-        with HubServer(store, port=args.port, controller=controller) as server:
+        with HubServer(
+            store, port=args.port, controller=controller, systemd_managed=args.systemd_managed
+        ) as server:
             print(
                 f"DevMenu Hub : {server.origin} — Ctrl+C quitte sans arrêter les services.",
                 flush=True,

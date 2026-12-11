@@ -614,3 +614,22 @@ def test_sigint_during_start_does_not_interrupt_detached_control_client(tmp_path
         if child.poll() is None:
             child.terminate()
             child.wait(timeout=3)
+
+
+def test_session_exposes_build_snapshot_without_paths(hub):
+    status, _, raw = request(hub, "/api/session")
+    assert status == 200
+    build = json.loads(raw)["build"]
+    assert set(build) == {
+        "version",
+        "commit",
+        "state",
+        "provenance",
+        "built_at",
+        "python",
+        "platform",
+        "mode",
+    }
+    assert build["mode"] == "foreground"
+    assert build == hub.build
+    assert request(hub, "/api/session", headers={"Origin": "https://example.invalid"})[0] == 403

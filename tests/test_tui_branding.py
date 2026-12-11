@@ -5,6 +5,7 @@ import runpy
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from devmenu import __version__
 from devmenu.theme import _CP, CursesTheme
 from devmenu.tui.menu import DevMenu
 
@@ -56,7 +57,7 @@ def test_menu_header_keeps_project_identity_and_three_rows(monkeypatch):
     DevMenu._draw_header(fake)
     calls = fake._safe.call_args_list
     assert [call.args[0] for call in calls] == [0, 1, 2]
-    assert calls[1].args[2] == ">_ DevMenu | * fixture"
+    assert calls[1].args[2] == f">_ DevMenu v{__version__} | * fixture"
 
 
 def test_wizard_leaves_terminal_cleanup_to_wrapper(monkeypatch):

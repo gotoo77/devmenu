@@ -18,11 +18,22 @@ from pathlib import Path
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path)
+    parser.add_argument("--expect-commit")
     args = parser.parse_args()
     wheel = args.wheel.resolve()
     with zipfile.ZipFile(wheel) as archive:
+        provenance = (
+            json.loads(archive.read("devmenu/_build_info.json"))
+            if "devmenu/_build_info.json" in archive.namelist()
+            else None
+        )
         for asset in (
-            "index.html", "style.css", "app.js", "logo-devmenu.svg", "logo-devmenu-hub.svg", "favicon.ico"
+            "index.html",
+            "style.css",
+            "app.js",
+            "logo-devmenu.svg",
+            "logo-devmenu-hub.svg",
+            "favicon.ico",
         ):
             assert f"devmenu/hub/assets/{asset}" in archive.namelist()
         example = next(
@@ -32,6 +43,8 @@ def main() -> None:
         )
         manifest_bytes = archive.read(example)
         assert any(name.endswith("/share/doc/devmenu/hub-p02.md") for name in archive.namelist())
+    if args.expect_commit is not None:
+        assert provenance is not None and provenance["commit"] == args.expect_commit
     with tempfile.TemporaryDirectory(prefix="devmenu-hub-wheel-") as temporary:
         root = Path(temporary)
         environment = dict(os.environ)
@@ -54,6 +67,44 @@ def main() -> None:
         subprocess.run(
             [str(entry), "--help"], cwd=root, env=environment, check=True, stdout=subprocess.DEVNULL
         )
+        unrelated = root / "unrelated-repository"
+        unrelated.mkdir()
+        git_env = {k: v for k, v in environment.items() if not k.startswith("GIT_")}
+        subprocess.run(
+            ["git", "init", "--quiet", "--template=", str(unrelated)], env=git_env, check=True
+        )
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Wheel Smoke",
+                "-c",
+                "user.email=wheel@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "test: unrelated repository",
+            ],
+            cwd=unrelated,
+            env=git_env,
+            check=True,
+        )
+        foreign_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=unrelated, env=git_env, text=True
+        ).strip()
+        tui_entry = bin_dir / ("devmenu.exe" if os.name == "nt" else "devmenu")
+        expected_commit = provenance["commit"] if provenance else "unknown"
+        for command in (tui_entry, entry):
+            args = [str(command), "--version"]
+            first = subprocess.check_output(args, cwd=root, env=environment, text=True)
+            second = subprocess.check_output(args, cwd=unrelated, env=environment, text=True)
+            assert first == second
+            assert f"commit={expected_commit} |" in second
+            assert foreign_commit not in second
+            assert f"provenance={'build' if provenance else 'installed'}" in second
         config = root / "settings"
         config.mkdir()
         (config / "services.json").write_text(
@@ -88,6 +139,8 @@ def main() -> None:
                     response = connection.getresponse()
                     assert response.status == 200
                     session = json.loads(response.read())
+                    assert session["build"]["commit"] == expected_commit
+                    assert session["build"]["mode"] == "foreground"
                     connection.close()
                     break
                 except OSError:

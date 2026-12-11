@@ -400,3 +400,24 @@ MIT — voir [LICENSE](LICENSE)
 `devmenu-hub` ajoute un portail WSL/Linux sur http://127.0.0.1:8790 pour gérer
 Vid2Txt et YT Transcript, séparément de la TUI.
 Voir [installation, configuration, sécurité et acceptation](docs/hub.md).
+
+### Identifier la version exécutée
+
+`devmenu --version` et `devmenu-hub --version` indiquent la version du package,
+sa provenance, son commit (si connu), son état et l'environnement Python.
+Le TUI affiche la version et le Hub expose son identité dans son pied de page.
+Le commit et l'état d'une installation source sont observés au premier usage,
+pas recalculés à chaque affichage. Un état `dirty` concerne le checkout entier.
+
+Pour produire un wheel et un sdist avec une identité de build figée, depuis
+un checkout Git propre :
+
+```sh
+uv run --locked --extra dev --extra all python scripts/build_release.py --outdir dist
+```
+
+Cette commande construit un snapshot du commit, sans publier ni taguer.
+Un build standard sans manifeste reste utilisable, avec une provenance
+`installed` et un commit `unknown`. Le manifeste est une information de
+provenance déclarative, pas une signature ni une preuve d'intégrité du package
+installé. Le champ `built_at` est l'heure de construction du snapshot.

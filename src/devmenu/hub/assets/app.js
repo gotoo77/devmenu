@@ -370,6 +370,11 @@ $("reset-filters").addEventListener("click", () => {
   try {
     const session = await api("/api/session");
     token = session.csrf_token;
+    if (session.build) {
+      const b = session.build;
+      $("build-info").textContent = `DevMenu Hub v${b.version} · ${b.commit.slice(0, 7)} · ${b.state} · ${b.provenance} · ${b.mode} · Python ${b.python} · ${b.platform}`;
+      $("build-info").title = `Commit: ${b.commit} | Build: ${b.built_at}`;
+    }
     const data = await api("/api/cards");
     cards = data.cards;
     catalog = data.catalog;
