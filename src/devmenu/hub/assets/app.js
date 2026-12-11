@@ -26,6 +26,62 @@ function notice(text, error = false) {
   $("notice").className = error ? "notice-error" : "";
 }
 
+const paths = {
+  start: "M6 4L20 12 6 20Z",
+  stop: "M5 5H19V19H5Z",
+  restart: "M20 10A8.3 8.3 0 1 0 19 16M20 4V10H14",
+  logs: "M4 6L10 12 4 18M12 18H20",
+  open: "M14 4H20V10M20 4L10 14M10 5H4V20H19V14",
+  info: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 11V16M12 8V8.2",
+};
+
+function labelAction(element, label) {
+  element.title = label;
+  element.setAttribute("aria-label", label);
+}
+
+function actionIcon(action, label) {
+  const element = action === "open" ? node("a", "open") : node("button");
+  if (action !== "open") element.type = "button";
+  labelAction(element, label);
+  element.dataset.action = action;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[action]);
+  svg.append(path);
+  element.append(svg);
+  return element;
+}
+
+function diagnostic(card, service, view) {
+  $("diagnostic-title").textContent = `Diagnostic · ${card.name}`;
+  $("diagnostic-text").textContent = [
+    card.service_id, service.url || "Application native Windows",
+    view.observed.textContent, ...Array.from(view.evidence.children,
+      line => Array.from(line.children, item => item.textContent).join(" : ")),
+    view.feedback.textContent,
+  ].join("\n");
+  $("copy-status").textContent = "";
+  $("diagnostic").showModal();
+}
+
+$("close-diagnostic").onclick = () => $("diagnostic").close();
+$("copy").onclick = async () => {
+  const output = $("diagnostic-text");
+  try {
+    await navigator.clipboard.writeText(output.textContent);
+    $("copy-status").textContent = "Copié";
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(output);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    $("copy-status").textContent = "Texte sélectionné, utilisez Ctrl+C.";
+  }
+};
+
 function updateButtons(view) {
   const busy = pending.has(view.element.dataset.id)
     || view.lastState?.state === "transitioning";
@@ -55,13 +111,14 @@ function showState(id, state) {
   }
   view.overall.textContent = labels[state.state] || "Non observé";
   view.overall.dataset.state = state.state;
+  view.observed.textContent = `Dernière observation : ${new Date().toLocaleTimeString("fr-FR")}`;
   view.lastState = state;
   updateButtons(view);
 
   if (view.native) {
-    view.buttons[0].textContent = state.process === "active"
+    labelAction(view.buttons[0], state.process === "active"
       ? "En cours d’exécution"
-      : "Lancer";
+      : "Lancer");
   }
   if (!pending.has(id) && state.error) {
     view.feedback.textContent = state.error;
@@ -73,6 +130,8 @@ async function control(id, action) {
   if (pending.has(id)) return;
   pending.add(id);
   const view = views.get(id);
+  const trigger = document.activeElement;
+  const restoreFocus = view.buttons.includes(trigger);
   view.controlFeedback = true;
   view.revision++;
   view.buttons.forEach((button) => { button.disabled = true; });
@@ -93,6 +152,9 @@ async function control(id, action) {
   } finally {
     pending.delete(id);
     updateButtons(view);
+    if (restoreFocus && document.activeElement === document.body) {
+      (trigger.disabled ? view.element.querySelector("summary") : trigger).focus({preventScroll: true});
+    }
   }
 }
 
@@ -201,15 +263,13 @@ function renderCards() {
       : [["start", "Démarrer"], ["stop", "Arrêter"], ["restart", "Redémarrer"]];
 
     for (const [action, label] of controls) {
-      const button = node("button", "", label);
-      button.type = "button";
+      const button = actionIcon(action, label);
       button.addEventListener("click", () => control(card.service_id, action));
       buttons.push(button);
       actions.append(button);
     }
     if (!native) {
-      const logButton = node("button", "", "Logs"), open = node("a", "open", "Ouvrir ↗");
-      logButton.type = "button";
+      const logButton = actionIcon("logs", "Logs"), open = actionIcon("open", "Ouvrir");
       logButton.addEventListener("click", () => logs(card.service_id, card.name));
       Object.assign(open, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
       actions.append(logButton, open);
@@ -222,9 +282,16 @@ function renderCards() {
       badge.title = tag.personal ? "Tag personnel" : "Tag du manifeste";
       tags.append(badge);
     }
-    element.append(top, node("p", "description", card.description), tags, url, evidence, actions, feedback);
+    const details = node("details"), observed = node("p", "observed");
+    const info = actionIcon("info", "Diagnostic");
+    info.onclick = () => diagnostic(card, service, views.get(card.service_id));
+
+    const summary = node("summary", "", "Détails");
+    details.append(summary, node("p", "description", card.description), tags, url, observed, info);
+    element.setAttribute("aria-label", card.name);
+    element.append(top, evidence, actions, feedback, details);
     if (native) {
-      element.append(node(
+      details.append(node(
         "p",
         "feedback",
         "Fermez l’application depuis Windows. Seuls les processus lancés par cette instance du Hub sont suivis."
@@ -233,7 +300,7 @@ function renderCards() {
 
     $("cards").append(element);
     views.set(card.service_id, {
-      ...fields, feedback, buttons, element, native,
+      ...fields, observed, evidence, feedback, buttons, element, native,
       revision: 0, lastState: null
     });
   }
@@ -261,7 +328,7 @@ async function refresh() {
         showState(card.service_id, state);
 
         if ((view.native || !view.controlFeedback) && !state.error) {
-          view.feedback.textContent = `Dernière observation : ${new Date().toLocaleTimeString("fr-FR")}`;
+          view.feedback.textContent = "";
           view.feedback.className = "feedback";
         }
       } catch (error) {

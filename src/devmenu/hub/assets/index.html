@@ -26,6 +26,11 @@
     <p id="no-results" role="status" hidden>Aucune application ne correspond. Réinitialisez les filtres pour retrouver vos cartes.</p>
     <footer>États actualisés toutes les 5 secondes. La disponibilité HTTP est contrôlée uniquement pour les applications web.<br>Les services web restent actifs à la fermeture du Hub. Le suivi des applications natives est limité à la session courante.<br><span id="build-info">Version du Hub : inconnue</span></footer>
   </main>
+  <dialog id="diagnostic" aria-labelledby="diagnostic-title">
+    <div class="dialog-heading"><h2 id="diagnostic-title"></h2><button type="button" id="close-diagnostic">Fermer</button></div>
+    <pre id="diagnostic-text" tabindex="0"></pre>
+    <button id="copy" type="button">Copier</button> <span id="copy-status" role="status"></span>
+  </dialog>
   <dialog id="logs-dialog"><div class="dialog-heading"><h2 id="logs-title">Logs</h2><button id="close-logs" type="button">Fermer</button></div><p id="logs-info"></p><pre id="logs-output"></pre></dialog>
   <dialog id="manage-dialog" aria-labelledby="manage-title"><div class="dialog-heading"><div><p class="eyebrow">PERSONNALISATION</p><h2 id="manage-title">Vos cartes</h2></div><button id="close-manage" type="button">Fermer</button></div><p>Sélectionnez les services à afficher et personnalisez leur présentation et vos tags personnels. Les tags du manifeste restent en lecture seule et s’ajoutent aux vôtres. Les définitions exécutables restent dans le registre local de confiance.</p><form id="cards-form"><div id="card-editors"></div><p id="save-error" role="alert"></p><button class="primary" id="save-cards" type="submit">Enregistrer</button></form></dialog>
   <dialog id="add-dialog" aria-labelledby="add-title">
