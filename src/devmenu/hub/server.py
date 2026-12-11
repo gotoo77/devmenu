@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import socket
@@ -44,6 +45,15 @@ class HubServer(ThreadingHTTPServer):
         TCPServer.server_bind(self)
         self.server_name = "127.0.0.1"
         self.server_port = self.server_address[1]
+
+    def server_close(self) -> None:
+        super().server_close()
+        # Do not join mutation handlers: their detached clients may finish
+        # after Hub exit. Only observation clients are cancelled and awaited.
+        if isinstance(self.controller, Controller) and not self.controller.close_reads():
+            logging.getLogger(__name__).warning(
+                "Fermeture du Hub : nettoyage des clients de lecture non confirmé."
+            )
 
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self.slots.acquire(blocking=False):

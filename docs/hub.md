@@ -169,6 +169,12 @@ indisponible ; un HTTP disponible sans processus géré reste une preuve distinc
 Une transition observée et une opération Hub en cours sont indiquées comme telles.
 Un timeout peut laisser une opération du gestionnaire en cours : le client de
 contrôle est interrompu, pas le serveur. Actualiser puis vérifier les logs locaux.
+À l'expiration d'une lecture externe `status` ou `logs` suivie par le Hub,
+le groupe POSIX du client de lecture est aussi interrompu.
+À la fermeture du Hub, les clients de lecture `status` et `logs` sont annulés
+et leur nettoyage est attendu jusqu'à 3 s. Si ce délai est dépassé, un
+avertissement est journalisé et le Hub quitte. Les mutations déjà engagées
+restent détachées ; les serveurs et applications ne sont pas arrêtés.
 La dernière erreur de mutation reste visible jusqu'à une opération réussie.
 
 Délais : statuts/logs 5 s, contrôles systemd 25 s, contrôles YT 65 s (couvrant
