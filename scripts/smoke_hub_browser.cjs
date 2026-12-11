@@ -308,6 +308,52 @@ const {chromium} = require(modulePath);
     assert.equal(targets.length, 5);
     assert.ok(targets.every(([w, h, title, label]) => w >= 44 && h >= 44 && title && title === label));
 
+    // A Git lag must never become a build claim. Only a click may start a probe.
+    let observations = 0;
+    await page.route(origin + "/api/cards", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.identity_service_ids = ["video"];
+      await route.fulfill({response, json});
+    }, {times: 1});
+    await page.route(origin + "/api/services/video/identity", route => {
+      observations++;
+      assert.equal(route.request().method(), "POST");
+      assert.deepEqual(route.request().postDataJSON(), {});
+      return route.fulfill({json: {
+        source: observations === 1
+          ? {branch: "<img src=x>", commit: "a".repeat(40), dirty: true, upstream_local: "origin/main", ahead: 0, behind: 10}
+          : {detached: true, dirty: false, commit: "b".repeat(40)},
+        build: {commit: null, version: null, candidate_present: true},
+        process: {pid: 123, executable: "<img src=x>", same_file_as_candidate: true},
+      }});
+    });
+    await page.reload();
+    await video.locator("summary").click();
+    await page.locator("#refresh").click();
+    await page.waitForFunction(() => !polling);
+    assert.equal(observations, 0);
+    await video.getByRole("button", {name: "Observer l’identité"}).click();
+    await video.locator(".identity").filter({hasText: "10 en retard"}).waitFor();
+    const identity = video.locator(".identity");
+    assert.deepEqual(await identity.locator("h4").allTextContents(), ["Source", "Build", "Exécution"]);
+    const buildRows = identity.locator("section").filter({hasText: "Build"});
+    assert.deepEqual(await buildRows.locator("dt").allTextContents(), ["Version", "Commit"]);
+    assert.deepEqual(await buildRows.locator("dd").allTextContents(), ["Inconnue", "Inconnu"]);
+    assert.match(await video.locator("summary").getAttribute("title"), /10 en retard sur origin\/main/);
+    assert.ok(await identity.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.screenshot({path: path.join(screenshots, "mobile-identity.png"), fullPage: true});
+    assert.equal(await video.locator(".identity img").count(), 0);
+    await video.getByRole("button", {name: "Diagnostic"}).click();
+    assert.match(await page.locator("#diagnostic-text").textContent(), /"same_file_as_candidate": true/);
+    await page.keyboard.press("Escape");
+    assert.equal(observations, 1);
+    await video.getByRole("button", {name: "Actualiser l’identité"}).click();
+    await identity.filter({hasText: "HEAD détachée"}).waitFor();
+    assert.equal(await video.locator("summary").getAttribute("title"), null);
+    assert.equal(await video.locator("summary").getAttribute("aria-label"), null);
+    assert.doesNotMatch(await identity.textContent(), /en retard|À jour/);
+    assert.equal(observations, 2);
     // UI fixture only. No native launcher or personal application is involved.
     const game = {service_id: "game", name: "Jeu", description: "Test", icon: "G", category: "Jeux"};
     await page.route(origin + "/api/cards", route => route.fulfill({json: {

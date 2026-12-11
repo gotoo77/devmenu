@@ -66,13 +66,98 @@ function actionIcon(action, label) {
   return element;
 }
 
+function renderIdentity(output, summary, report, stamp) {
+  const {source: s, process: p, build: b} = report;
+  const file = p.same_file_as_candidate;
+  const alerts = [];
+  if (s?.dirty) alerts.push("Modifications locales");
+  if (s?.behind > 0) alerts.push(`${s.behind} en retard sur ${s.upstream_local} (référence locale)`);
+  if (b.candidate_present === false) alerts.push("Binaire candidat absent");
+  if (file === false) alerts.push("Exécutable actif différent du candidat");
+  if (alerts.length) {
+    summary.classList.add("attention");
+    summary.title = alerts.join(" · ");
+    summary.setAttribute("aria-label", `Détails · ${summary.title}`);
+  }
+
+  output.replaceChildren();
+  function section(title, rows) {
+    const group = node("section"), list = node("dl");
+    group.append(node("h4", "", title), list);
+    for (const [label, value, tone] of rows) {
+      list.append(node("dt", "", label), node("dd", tone, value));
+    }
+    output.append(group);
+  }
+
+  const tracking = s?.upstream_local && !s.detached;
+  const gap = tracking
+    ? [s.ahead && `${s.ahead} en avance`, s.behind && `${s.behind} en retard`].filter(Boolean).join(" · ") || "À jour"
+    : "Non observable";
+  section("Source", [
+    ["Branche", s?.detached ? "HEAD détachée" : s?.branch ?? "Inconnue", "mono"],
+    ["Commit", s?.commit?.slice(0, 7) ?? "Inconnu", "mono"],
+    ["Modifications", s?.dirty == null ? "Inconnues" : s.dirty ? "Oui" : "Non", s?.dirty && "warn"],
+    [tracking ? `${s.upstream_local} (local)` : "Écart Git", gap, s?.behind > 0 && "warn"],
+  ]);
+  section("Build", [
+    ["Version", b.version ?? "Inconnue"],
+    ["Commit", b.commit?.slice(0, 7) ?? "Inconnu", "mono"],
+  ]);
+  const comparison = b.candidate_present === false ? "Candidat absent"
+    : file == null ? "Non comparable" : file ? "Identique au candidat" : "Différent du candidat";
+  section("Exécution", [
+    ["PID", p.pid ?? "Inconnu", "mono"],
+    ["Binaire", comparison, b.candidate_present === false || file === false ? "warn" : file ? "ok" : ""],
+  ]);
+  output.append(node("small", "", `Identité observée le ${stamp}`));
+}
+
+function identityDetails(card, details, summary) {
+  const button = node("button", "observe", "Observer l’identité");
+  button.type = "button";
+  const output = node("div", "identity");
+  output.setAttribute("role", "status");
+  details.append(button, output);
+
+  button.onclick = async () => {
+    const view = views.get(card.service_id);
+    if (offline || pending.has(card.service_id) || view.observing) return;
+    view.identity = "";
+    summary.removeAttribute("title");
+    summary.removeAttribute("aria-label");
+    summary.classList.remove("attention");
+    view.observing = true;
+    updateButtons(view);
+    const revision = view.revision;
+    output.textContent = "Observation en cours…";
+    try {
+      const report = await api(`/api/services/${card.service_id}/identity`, "POST", {});
+      if (revision !== view.revision || offline) {
+        output.textContent = "Observation interrompue. Réessayez.";
+        return;
+      }
+      const stamp = new Date().toLocaleString("fr-FR");
+      renderIdentity(output, summary, report, stamp);
+      view.identity = [`Identité observée le ${stamp}`, JSON.stringify(report, null, 2)].join("\n");
+      button.textContent = "Actualiser l’identité";
+    } catch (error) {
+      output.textContent = error.message;
+    } finally {
+      view.observing = false;
+      updateButtons(view);
+    }
+  };
+  return button;
+}
+
 function diagnostic(card, service, view) {
   $("diagnostic-title").textContent = `Diagnostic · ${card.name}`;
   $("diagnostic-text").textContent = [
     card.service_id, service.url || "Application native Windows",
     view.observed.textContent, ...Array.from(view.evidence.children,
       line => Array.from(line.children, item => item.textContent).join(" : ")),
-    view.feedback.textContent,
+    view.feedback.textContent, view.identity || "",
   ].join("\n");
   $("copy-status").textContent = "";
   $("diagnostic").showModal();
@@ -106,6 +191,7 @@ function updateButtons(view) {
   const busy = offline || pending.has(view.element.dataset.id)
     || view.lastState?.state === "transitioning";
 
+  if (view.observeButton) view.observeButton.disabled = busy || Boolean(view.observing);
   view.buttons.forEach((button) => {
     button.disabled = busy
       || (view.native && view.lastState?.process === "active");
@@ -154,7 +240,7 @@ async function control(id, action) {
   const restoreFocus = view.buttons.includes(trigger);
   view.controlFeedback = true;
   view.revision++;
-  view.buttons.forEach((button) => { button.disabled = true; });
+  updateButtons(view);
   view.feedback.className = "feedback";
   view.feedback.textContent = {start: "Démarrage en cours…", stop: "Arrêt en cours…", restart: "Redémarrage en cours…"}[action];
   view.overall.textContent = "En transition";
@@ -246,7 +332,7 @@ function filterCards() {
   $("summary").textContent = `${visible} / ${cards.length} application${cards.length > 1 ? "s" : ""} · contrôles locaux`;
 }
 
-function renderCards() {
+function renderCards(identityIds = []) {
   views.clear();
   $("cards").replaceChildren();
   $("empty").hidden = cards.length > 0;
@@ -308,6 +394,8 @@ function renderCards() {
 
     const summary = node("summary", "", "Détails");
     details.append(summary, node("p", "description", card.description), tags, url, observed, info);
+    const observeButton = identityIds.includes(card.service_id) && !native
+      ? identityDetails(card, details, summary) : null;
     element.setAttribute("aria-label", card.name);
     element.append(top, evidence, actions, feedback, details);
     if (native) {
@@ -320,7 +408,7 @@ function renderCards() {
 
     $("cards").append(element);
     views.set(card.service_id, {
-      ...fields, observed, evidence, feedback, buttons, element, native,
+      ...fields, observeButton, observed, evidence, feedback, buttons, element, native,
       revision: 0, lastState: null
     });
   }
@@ -454,7 +542,7 @@ $("cards-form").addEventListener("submit", async (event) => {
     cards = data.cards;
     catalog = data.catalog;
     tagKeys = data.tag_keys;
-    renderCards();
+    renderCards(data.identity_service_ids);
     $("manage-dialog").close();
     notice("Cartes enregistrées.");
     await refresh();
@@ -497,7 +585,7 @@ $("reset-filters").addEventListener("click", () => {
     cards = data.cards;
     catalog = data.catalog;
     tagKeys = data.tag_keys;
-    renderCards();
+    renderCards(data.identity_service_ids);
     $("manage").disabled = false;
     await refresh();
     setInterval(refresh, 5000);

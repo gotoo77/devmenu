@@ -28,3 +28,16 @@
 @media(max-width:335px){.card{padding:12px}.card .actions{gap:5px}.card .actions .open{width:46px}}
 #connection{color:#ffdc91;background:#382e20;border:1px solid #816331;border-radius:8px;padding:12px;font-size:14px}
 #connection:not([hidden]) ~ .cards .evidence{opacity:.62}
+.card summary.attention::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:#ffbb68;vertical-align:middle}
+.card .observe{margin-left:8px;min-height:44px;vertical-align:top}
+.identity{font-size:12px;line-height:1.45;margin-top:12px}
+.identity section{border-top:1px solid var(--line);padding:10px 0}
+.identity h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+.identity dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:4px 10px;margin:0}
+.identity dt,.identity small{color:var(--muted)}
+.identity dd{margin:0;text-align:right;font-weight:550}
+.identity .mono{font-family:ui-monospace,monospace}
+.identity .warn{color:#ffbb68}
+.identity .ok{color:var(--accent)}
+.identity small{display:block;font-size:11px}
+.card .identity:empty{display:none}
