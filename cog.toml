@@ -1,0 +1,32 @@
+from_latest_tag = true
+ignore_merge_commits = true
+tag_prefix = "v"
+branch_whitelist = ["main"]
+skip_ci = ""
+
+pre_bump_hooks = [
+    "uv version {{version}} --no-sync --offline",
+    "uv lock --check --offline",
+    "git add pyproject.toml uv.lock",
+]
+post_bump_hooks = []
+
+[changelog]
+path = "CHANGELOG.md"
+template = "remote"
+remote = "github.com"
+owner = "gotoo77"
+repository = "devmenu"
+
+[commit_types]
+feat = { changelog_title = "Features", order = 0 }
+fix = { changelog_title = "Bug Fixes", order = 1 }
+perf = { changelog_title = "Performance", order = 2 }
+revert = { changelog_title = "Reverts", order = 3 }
+docs = { changelog_title = "Documentation", order = 4 }
+refactor = { changelog_title = "", omit_from_changelog = true }
+test = { changelog_title = "", omit_from_changelog = true }
+build = { changelog_title = "", omit_from_changelog = true }
+ci = { changelog_title = "", omit_from_changelog = true }
+chore = { changelog_title = "", omit_from_changelog = true }
+style = { changelog_title = "", omit_from_changelog = true }

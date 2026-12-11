@@ -4,11 +4,9 @@ Toutes les modifications notables sont documentées ici.
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 Versioning : [Semantic Versioning](https://semver.org/lang/fr/)
 
----
+Note historique : le portail DevMenu Hub a été introduit après v1.0.0 par [P0.1 (#1)](https://github.com/gotoo77/devmenu/commit/f542bedf72fdef22ab7b0ba123923f3dd2ce0078). Ce commit historique non conventionnel ne figure pas dans les entrées générées automatiquement. Les anciennes sections ci-dessous sont conservées comme archives.
 
-## [Unreleased]
-
----
+- - -
 
 ## [1.0.0] — 2025-XX-XX
 
@@ -96,9 +94,4 @@ Versioning : [Semantic Versioning](https://semver.org/lang/fr/)
 - Thème centralisé
 - Cross-platform Windows/Linux/macOS
 
-[Unreleased]: https://github.com/vous/devmenu/compare/v1.0.0...HEAD
-[1.0.0]:      https://github.com/vous/devmenu/compare/v0.9.0...v1.0.0
-[0.9.0]:      https://github.com/vous/devmenu/compare/v0.8.0...v0.9.0
-[0.8.0]:      https://github.com/vous/devmenu/compare/v0.7.0...v0.8.0
-[0.7.0]:      https://github.com/vous/devmenu/compare/v0.6.0...v0.7.0
-[0.6.0]:      https://github.com/vous/devmenu/releases/tag/v0.6.0
+[1.0.0]: https://github.com/gotoo77/devmenu/tree/v1.0.0

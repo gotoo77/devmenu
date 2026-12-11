@@ -1,0 +1,60 @@
+name: Conventional Commits
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install Cocogitto
+        uses: cocogitto/cocogitto-action@v4.2.0
+        with:
+          install-only: true
+
+      - name: Validate configuration and introduced commits
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          git config --local user.name "github-actions"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          cog --version
+          cog verify "feat(hub): add test feature"
+          if cog verify "not a conventional commit"; then
+            echo "Invalid commit unexpectedly accepted" >&2
+            exit 1
+          fi
+          case "$EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE_SHA"
+              printf '%s\n' "$PR_TITLE" | cog verify --file -
+              ;;
+            push)
+              base="$PUSH_BEFORE_SHA"
+              ;;
+            *) exit 1 ;;
+          esac
+          git cat-file -e "$base^{commit}"
+          commits=$(git rev-list --reverse --no-merges HEAD --not "$base")
+          while IFS= read -r commit; do
+            if [[ -z "$commit" ]]; then continue; fi
+            echo "Checking $(git show -s --format='%h %s' "$commit")"
+            git show -s --format=%B "$commit" | cog verify --file -
+          done <<< "$commits"
