@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import http.client
+import logging
 import os
 import platform
 import re
 import selectors
+import signal
 import subprocess
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,10 +23,15 @@ from devmenu.hub.config import Service
 from devmenu.hub.native import NativeLaunchError, NativeProcess
 
 OUTPUT_LIMIT = 16384
+_READ_SHUTDOWN_TIMEOUT = 3.0
 
 
 class ControlError(RuntimeError):
     """Safe user-facing control failure; never contains raw command output."""
+
+
+class _ReadCancelled(ControlError):
+    """Read-only client cancelled when closing the Hub."""
 
 
 class Busy(ControlError):
@@ -55,10 +63,18 @@ def control_environment() -> dict[str, str]:
     return environment
 
 
-def run_bounded(argv: list[str], cwd: Path, timeout: float) -> Result:
+def run_bounded(
+    argv: list[str], cwd: Path, timeout: float, *, cancel: threading.Event | None = None
+) -> Result:
     """Drain output continuously into a fixed-size tail, with a control deadline."""
     if os.name == "nt":
         raise ControlError("Le contrôle des services du Hub nécessite WSL/Linux.")
+
+    def check_cancel() -> None:
+        if cancel is not None and cancel.is_set():
+            raise _ReadCancelled("Lecture annulée : fermeture du Hub.")
+
+    check_cancel()
     try:
         child = subprocess.Popen(
             argv,
@@ -86,6 +102,7 @@ def run_bounded(argv: list[str], cwd: Path, timeout: float) -> Result:
             selector.register(stream, selectors.EVENT_READ)
             eof = False
             while not eof:
+                check_cancel()
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise subprocess.TimeoutExpired(argv, timeout)
@@ -97,13 +114,36 @@ def run_bounded(argv: list[str], cwd: Path, timeout: float) -> Result:
                         total += len(chunk)
                         tail.extend(chunk)
                         del tail[:-OUTPUT_LIMIT]
-            child.wait(timeout=max(0.001, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired as error:
-        # Kill only this short-lived control client. The service belongs to its
-        # manager and must survive an interrupted Hub/control request.
-        if child.poll() is None:
+            if cancel is None:
+                child.wait(timeout=max(0.001, deadline - time.monotonic()))
+            else:
+                # A client can close stdout before it exits.
+                while True:
+                    check_cancel()
+                    if child.poll() is not None:
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    cancel.wait(min(remaining, 0.1))
+    except (subprocess.TimeoutExpired, _ReadCancelled) as error:
+        if cancel is not None:
+            # Only tracked reads pass a cancellation event. On both timeout and
+            # cancellation, signal their private group before reaping its leader,
+            # whose PID still pins the PGID even if the leader already exited.
+            # A successful poll after EOF instead leaves through the normal path.
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+        elif child.poll() is None:
+            # Preserve the existing timeout behavior for manager clients.
             child.kill()
-        child.wait(timeout=2)
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            logging.getLogger(__name__).warning("Impossible de récolter un client du Hub.")
+            raise ControlError("Arrêt du client de contrôle non confirmé.") from error
+        if isinstance(error, _ReadCancelled):
+            raise
         raise ControlError(
             "Le délai de contrôle est dépassé ; vérifier l'état et les logs."
         ) from error
@@ -141,6 +181,33 @@ def clean_text(text: str) -> str:
 
 
 Runner = Callable[[list[str], Path, float], Result]
+
+
+class _ReadControls:
+    """Track only read-only control calls until their child has been handled."""
+
+    def __init__(self) -> None:
+        self.closing = threading.Event()
+        self.condition = threading.Condition()
+        self.active = 0
+
+    def run(self, argv: list[str], cwd: Path, timeout: float) -> Result:
+        with self.condition:
+            if self.closing.is_set():
+                raise _ReadCancelled("Lecture annulée : fermeture du Hub.")
+            self.active += 1
+        # Register before Popen, but do not hold the shutdown lock across it.
+        try:
+            return run_bounded(argv, cwd, timeout, cancel=self.closing)
+        finally:
+            with self.condition:
+                self.active -= 1
+                self.condition.notify_all()
+
+    def close(self) -> bool:
+        with self.condition:
+            self.closing.set()
+            return self.condition.wait_for(lambda: self.active == 0, _READ_SHUTDOWN_TIMEOUT)
 
 
 def validate_native_target(executable: Path, cwd: Path) -> None:
@@ -186,7 +253,9 @@ class Controller:
         probe: Callable[[str], bool] = probe_http,
     ) -> None:
         self.services = services
+        self._reads = _ReadControls()
         self.runner = runner
+        self.read_runner: Runner = self._reads.run if runner is run_bounded else runner
         self.probe = probe
         self.locks = {sid: threading.Lock() for sid in services}
         self.cache: dict[str, dict[str, Any]] = {}
@@ -200,7 +269,10 @@ class Controller:
             if service.backend == "native-windows"
         }
 
-    def _run(self, service: Service, action: str) -> Result:
+    def close_reads(self) -> bool:
+        return self._reads.close()
+
+    def _run(self, service: Service, action: str, *, read_only: bool = False) -> Result:
         if service.backend == "systemd":
             cwd = Path("/")
             if action == "logs":
@@ -251,10 +323,11 @@ class Controller:
             if action in ("status", "logs")
             else (65 if service.backend == "yt-transcript" else 25)
         )
-        return self.runner(argv, cwd, timeout)
+        runner = self.read_runner if read_only else self.runner
+        return runner(argv, cwd, timeout)
 
-    def _process(self, service: Service) -> str:
-        result = self._run(service, "status")
+    def _process(self, service: Service, *, read_only: bool = False) -> str:
+        result = self._run(service, "status", read_only=read_only)
         if service.backend == "yt-transcript":
             if result.code == 0 and re.fullmatch(
                 r"Serveur actif \(PID [1-9][0-9]*\)\.\s*", result.output
@@ -307,7 +380,7 @@ class Controller:
         self.cache[sid] = result
         return result
 
-    def _status(self, sid: str) -> dict[str, Any]:
+    def _status(self, sid: str, *, read_only: bool = False) -> dict[str, Any]:
         service = self.services[sid]
 
         if service.backend == "native-windows":
@@ -315,7 +388,7 @@ class Controller:
         error = self.errors.get(sid, "")
         observed = True
         try:
-            process = self._process(service)
+            process = self._process(service, read_only=read_only)
         except ControlError as failure:
             process, error = "error", str(failure)
             observed = False
@@ -338,7 +411,7 @@ class Controller:
         if self.locks[sid].locked():
             previous = self.cache.get(sid, {"process": "unknown", "http": None, "error": ""})
             return {**previous, "state": "transitioning"}
-        return self._status(sid)
+        return self._status(sid, read_only=True)
 
     def action(self, sid: str, action: str) -> dict[str, Any]:
         service = self.services[sid]
@@ -401,7 +474,7 @@ class Controller:
         if self.services[sid].backend == "native-windows":
             raise ControlError("Logs natifs non disponibles.")
 
-        result = self._run(self.services[sid], "logs")
+        result = self._run(self.services[sid], "logs", read_only=True)
         if result.code:
             raise ControlError("Logs indisponibles ; vérifier le gestionnaire et le journal local.")
         raw = clean_text(result.output).encode("utf-8")
