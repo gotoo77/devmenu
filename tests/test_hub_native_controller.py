@@ -161,6 +161,7 @@ def test_native_http_boundary(tmp_path):
 
         thread = threading.Thread(
             target=server.serve_forever,
+            kwargs={"poll_interval": 0.01},
             daemon=True,
         )
         thread.start()
