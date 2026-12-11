@@ -101,7 +101,7 @@ where = ["src"]
 "devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js"]
 
 [tool.setuptools.data-files]
-"share/devmenu/examples/hub" = ["examples/hub/.devmenu-hub.json"]
+"share/devmenu/examples/hub" = ["examples/hub/.devmenu-hub.json", "examples/hub/devmenu-hub.service"]
 "share/doc/devmenu" = ["docs/hub.md", "docs/hub-p02.md"]
 
 # ════════════════════════════════════════════════════════════

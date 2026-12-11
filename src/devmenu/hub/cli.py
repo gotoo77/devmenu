@@ -13,6 +13,7 @@ from typing import Any
 from devmenu.hub.config import ConfigError, Store, config_directory, install_file, parse_registry
 from devmenu.hub.registration import register_manifest
 from devmenu.hub.server import HubServer
+from devmenu.hub.services import Controller
 
 
 def local_registry(home: Path, data_dir: Path | None = None) -> dict[str, Any]:
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Répertoire de confiance (défaut : XDG_CONFIG_HOME/devmenu-hub)",
     )
-    parser.set_defaults(port=8790)
+    parser.set_defaults(port=8790, systemd_managed=False)
     commands = parser.add_subparsers(dest="command")
     init = commands.add_parser(
         "init", help="Créer la configuration locale des deux intégrations, sans écrasement"
@@ -159,6 +160,12 @@ def main(argv: list[str] | None = None) -> int:
         "serve", help="Lancer le portail au premier plan (action par défaut)"
     )
     serve.add_argument("--port", type=int, default=8790)
+    serve.add_argument(
+        "--systemd-managed",
+        action="store_true",
+        help="Mode unité systemd utilisateur : scopes natifs indépendants, "
+        "sans backend YT historique",
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "install-vid2txt-unit":
@@ -176,7 +183,16 @@ def main(argv: list[str] | None = None) -> int:
         if not 1 <= args.port <= 65535:
             raise ConfigError("Port requis entre 1 et 65535.")
         store = Store(directory)
-        with HubServer(store, port=args.port) as server:
+        controller = None
+        if args.systemd_managed:
+            if any(service.backend == "yt-transcript" for service in store.services.values()):
+                raise ConfigError("Mode systemd : migrer YT Transcript vers une unité dédiée.")
+            if any(
+                service.backend == "native-windows" for service in store.services.values()
+            ) and not os.access("/usr/bin/systemd-run", os.X_OK):
+                raise ConfigError("Mode systemd : /usr/bin/systemd-run indisponible.")
+            controller = Controller(store.services, native_systemd_scope=True)
+        with HubServer(store, port=args.port, controller=controller) as server:
             print(
                 f"DevMenu Hub : {server.origin} — Ctrl+C quitte sans arrêter les services.",
                 flush=True,

@@ -7,6 +7,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 
 class NativeLaunchError(RuntimeError):
@@ -20,9 +21,10 @@ class NativeStatus:
 
 
 class NativeProcess:
-    def __init__(self, executable: Path, cwd: Path) -> None:
+    def __init__(self, executable: Path, cwd: Path, *, systemd_scope: bool = False) -> None:
         self.executable = executable
         self.cwd = cwd
+        self.systemd_scope = systemd_scope
         self._child: subprocess.Popen[bytes] | None = None
         self._failed = False
         self._lock = threading.Lock()
@@ -55,9 +57,19 @@ class NativeProcess:
             if before.state == "active":
                 return before
 
+            argv = [str(self.executable)]
+            if self.systemd_scope:
+                argv = [
+                    "/usr/bin/systemd-run",
+                    "--user",
+                    "--scope",
+                    f"--unit=devmenu-native-{uuid4().hex}.scope",
+                    "--",
+                    *argv,
+                ]
             try:
                 self._child = subprocess.Popen(
-                    [str(self.executable)],
+                    argv,
                     cwd=self.cwd,
                     env=environment,
                     shell=False,

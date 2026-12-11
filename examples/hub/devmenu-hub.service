@@ -1,0 +1,18 @@
+# P0.5 example: install explicitly from a stable checkout after migration.
+[Unit]
+Description=DevMenu Hub local web portal
+
+[Service]
+Type=exec
+WorkingDirectory=%h/dev/devmenu
+ExecStart=%h/dev/devmenu/.venv/bin/devmenu-hub serve --systemd-managed --port 8790
+Restart=no
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=15s
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+
+[Install]
+WantedBy=default.target
