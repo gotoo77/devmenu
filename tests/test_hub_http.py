@@ -112,6 +112,41 @@ def test_routes_and_polling_do_not_start_services(hub):
     assert hub.controller.calls == [("video", "status"), ("video", "logs")]
 
 
+@pytest.mark.parametrize(
+    ("path", "mime", "signature"),
+    [
+        ("/logo-devmenu-hub.svg", "image/svg+xml", b"<svg"),
+        ("/favicon.svg", "image/svg+xml", b"<svg"),
+        ("/favicon.ico", "image/x-icon", bytes((0, 0, 1, 0))),
+    ],
+)
+def test_branding_assets_keep_http_boundary(hub, path, mime, signature):
+    status, headers, raw = request(hub, path)
+    assert status == 200
+    assert headers["Content-Type"] == mime
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Cache-Control"] == "no-store"
+    assert "img-src 'self'" in headers["Content-Security-Policy"]
+    assert "Access-Control-Allow-Origin" not in headers
+    assert raw.startswith(signature)
+    assert int(headers["Content-Length"]) == len(raw)
+    assert request(hub, path, headers={"Host": "evil.example"})[0] == 403
+    assert request(hub, path, headers={"Sec-Fetch-Site": "cross-site"})[0] == 403
+    assert request(hub, path, "POST", "{}", authenticated(hub))[0] == 405
+    assert not hub.controller.calls
+
+
+def test_branding_html_references_only_local_assets(hub):
+    status, _, raw = request(hub, "/")
+    assert status == 200
+    assert b'href="/favicon.ico"' in raw
+    assert b'href="/favicon.svg"' in raw
+    assert b'src="/logo-devmenu-hub.svg"' in raw
+    assert request(hub, "/favicon.svg")[2] == request(hub, "/logo-devmenu-hub.svg")[2]
+    assert request(hub, "/assets/logo-devmenu.svg")[0] == 404
+    assert not hub.controller.calls
+
+
 def test_catalog_exposes_normalized_tags_without_technical_definition(tmp_path):
     data = registry(tmp_path)
     data["services"][0]["tags"] = [" Local  web ", "LOCAL WEB", "<img src=x>"]

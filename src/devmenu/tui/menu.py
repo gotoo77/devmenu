@@ -115,11 +115,7 @@ class DevMenu:
 
     def _draw_header(self, reload_flash: bool = False) -> None:
         h, w = self.stdscr.getmaxyx()
-        title = (
-            f"{self.theme.icon('menu')} "
-            f"{self.config.project.icon} "
-            f"{self.config.project.name} — Dev Menu"
-        )
+        title = f">_ DevMenu | {self.config.project.icon} {self.config.project.name}"
         self._safe(0, 0, "═" * (w - 1), self.theme.pair("title"))
         self._safe(1, 2, title, self.theme.pair("title") | curses.A_BOLD)
 
@@ -142,7 +138,7 @@ class DevMenu:
         txt = self.i18n.t("HELP")
         if self.profiles.has_profiles:
             txt += self.i18n.t("HELP_PROFILE")
-        self._safe(y, 2, txt, self.theme.pair("dim") | curses.A_DIM)
+        self._safe(y, 2, txt, self.theme.pair("dim"))
 
     def draw_menu(
         self,
@@ -214,10 +210,10 @@ class DevMenu:
                 )
                 y += 1
             if item.cwd:
-                self._safe(y, 5, f"cwd: {item.cwd}", self.theme.pair("dim") | curses.A_DIM)
+                self._safe(y, 5, f"cwd: {item.cwd}", self.theme.pair("dim"))
                 y += 1
             if item.desc:
-                self._safe(y, 5, self.i18n.t(item.desc), self.theme.pair("text") | curses.A_DIM)
+                self._safe(y, 5, self.i18n.t(item.desc), self.theme.pair("text"))
         elif item.action is not None:
             self._safe(
                 y,
@@ -319,16 +315,14 @@ class DevMenu:
                     else self.theme.pair("text"),
                 )
                 preview = "  ".join(f"{k}={v}" for k, v in list(env_vars.items())[:4])
-                self._safe(
-                    6 + i * 2 + 1, 6, preview[: w - 8], self.theme.pair("warning") | curses.A_DIM
-                )
+                self._safe(6 + i * 2 + 1, 6, preview[: w - 8], self.theme.pair("warning"))
 
             self._safe(h - 2, 0, "─" * (w - 1), self.theme.pair("dim"))
             self._safe(
                 h - 1,
                 2,
                 "↑↓ naviguer  |  Entrée sélectionner  |  ESC annuler",
-                self.theme.pair("dim") | curses.A_DIM,
+                self.theme.pair("dim"),
             )
             self.stdscr.refresh()
 

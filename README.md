@@ -1,4 +1,4 @@
-# 📋 devmenu
+# <img src="src/devmenu/hub/assets/logo-devmenu.svg" alt="" width="48" height="48"> DevMenu
 
 > Menu de développement interactif, configurable en JSON, cross-platform.
 
@@ -395,7 +395,7 @@ src/devmenu/
 
 MIT — voir [LICENSE](LICENSE)
 
-## Portail web local
+## <img src="src/devmenu/hub/assets/logo-devmenu-hub.svg" alt="" width="40" height="40"> Portail web local
 
 `devmenu-hub` ajoute un portail WSL/Linux sur http://127.0.0.1:8790 pour gérer
 Vid2Txt et YT Transcript, séparément de la TUI.

@@ -50,11 +50,11 @@ def _setup_colors() -> None:
     curses.start_color()
     curses.use_default_colors()
     curses.init_pair(_CP_TITLE, curses.COLOR_CYAN, -1)
-    curses.init_pair(_CP_SELECT, curses.COLOR_BLACK, curses.COLOR_CYAN)
+    curses.init_pair(_CP_SELECT, -1, -1)
     curses.init_pair(_CP_SUCCESS, curses.COLOR_GREEN, -1)
     curses.init_pair(_CP_WARNING, curses.COLOR_YELLOW, -1)
-    curses.init_pair(_CP_TEXT, curses.COLOR_WHITE, -1)
-    curses.init_pair(_CP_DIM, curses.COLOR_BLACK, -1)
+    curses.init_pair(_CP_TEXT, -1, -1)
+    curses.init_pair(_CP_DIM, -1, -1)
     curses.init_pair(_CP_INPUT, curses.COLOR_WHITE, curses.COLOR_BLUE)
     curses.init_pair(_CP_ERROR, curses.COLOR_WHITE, curses.COLOR_RED)
 
@@ -74,9 +74,9 @@ def _safe(win: curses.window, y: int, x: int, text: str, attr: int = 0) -> None:
 def _draw_header(win: curses.window, subtitle: str = "") -> None:
     h, w = win.getmaxyx()
     _safe(win, 0, 0, "═" * (w - 1), curses.color_pair(_CP_TITLE))
-    _safe(win, 1, 2, "🛠️  devmenu wizard", curses.color_pair(_CP_TITLE) | curses.A_BOLD)
+    _safe(win, 1, 2, ">_ DevMenu wizard", curses.color_pair(_CP_TITLE) | curses.A_BOLD)
     if subtitle:
-        _safe(win, 1, 22, f"— {subtitle}", curses.color_pair(_CP_DIM) | curses.A_DIM)
+        _safe(win, 1, 22, f"— {subtitle}", curses.color_pair(_CP_DIM))
     _safe(win, 2, 0, "─" * (w - 1), curses.color_pair(_CP_TITLE))
 
 
@@ -85,7 +85,7 @@ def _draw_footer(
 ) -> None:
     h, w = win.getmaxyx()
     _safe(win, h - 2, 0, "─" * (w - 1), curses.color_pair(_CP_DIM))
-    _safe(win, h - 1, 2, msg[: w - 4], curses.color_pair(_CP_DIM) | curses.A_DIM)
+    _safe(win, h - 1, 2, msg[: w - 4], curses.color_pair(_CP_DIM))
 
 
 def _inline_input(
@@ -163,7 +163,13 @@ def _pick_from_list(
             if y >= h - 3:
                 break
             if i == sel:
-                _safe(win, y, 2, f"▶ {opt}", curses.color_pair(_CP_SELECT) | curses.A_BOLD)
+                _safe(
+                    win,
+                    y,
+                    2,
+                    f"▶ {opt}",
+                    curses.color_pair(_CP_SELECT) | curses.A_REVERSE | curses.A_BOLD,
+                )
             else:
                 _safe(win, y, 4, opt, curses.color_pair(_CP_TEXT))
         _draw_footer(win)
@@ -262,7 +268,7 @@ class Wizard:
                 y = 6 + i * 2
                 prefix = "▶ " if i == sel else "  "
                 attr = (
-                    (curses.color_pair(_CP_SELECT) | curses.A_BOLD)
+                    (curses.color_pair(_CP_SELECT) | curses.A_REVERSE | curses.A_BOLD)
                     if i == sel
                     else curses.color_pair(_CP_TEXT)
                 )
@@ -274,14 +280,14 @@ class Wizard:
                 y0,
                 2,
                 f"  Langue → {self.proj_lang}  (étape 3)",
-                curses.color_pair(_CP_DIM) | curses.A_DIM,
+                curses.color_pair(_CP_DIM),
             )
             _safe(
                 self.win,
                 y0 + 1,
                 2,
                 f"  Type   → {self.proj_type}  (étape 2)",
-                curses.color_pair(_CP_DIM) | curses.A_DIM,
+                curses.color_pair(_CP_DIM),
             )
             _draw_footer(self.win, "↑↓ champ  |  Entrée éditer  |  → suivant  |  ESC annuler")
             self.win.refresh()
@@ -363,7 +369,7 @@ class Wizard:
                         y,
                         4,
                         f"… ({len(self.items) - i} de plus)",
-                        curses.color_pair(_CP_DIM) | curses.A_DIM,
+                        curses.color_pair(_CP_DIM),
                     )
                     break
                 prefix = "▶ " if i == sel else "  "
@@ -382,11 +388,11 @@ class Wizard:
                     2,
                     f"{prefix}[{item.get('key', '?')}] {item.get('icon', '')} "
                     f"{item.get('label', '')}{env_badge}",
-                    curses.color_pair(_CP_SELECT) | curses.A_BOLD
+                    curses.color_pair(_CP_SELECT) | curses.A_REVERSE | curses.A_BOLD
                     if i == sel
                     else curses.color_pair(_CP_TEXT),
                 )
-                _safe(self.win, y, 36, typ, curses.color_pair(col) | curses.A_DIM)
+                _safe(self.win, y, 36, typ, curses.color_pair(col))
                 y += 1
             _draw_footer(
                 self.win,
@@ -438,7 +444,7 @@ class Wizard:
                     4,
                     10 + ti * 12,
                     f"[{t}]",
-                    curses.color_pair(_CP_SELECT) | curses.A_BOLD
+                    curses.color_pair(_CP_SELECT) | curses.A_REVERSE | curses.A_BOLD
                     if t == itype
                     else curses.color_pair(_CP_DIM),
                 )
@@ -465,7 +471,7 @@ class Wizard:
                     ry,
                     2,
                     f"{prefix}{rlabel:<10}: {str(rval)[: w - 20]}",
-                    curses.color_pair(_CP_SELECT) | curses.A_BOLD
+                    curses.color_pair(_CP_SELECT) | curses.A_REVERSE | curses.A_BOLD
                     if ri == fsel
                     else curses.color_pair(_CP_TEXT),
                 )
@@ -484,7 +490,7 @@ class Wizard:
                     h - 4,
                     2,
                     "Auto: " + "  ".join(AUTO_SUBMENU_SPECS),
-                    curses.color_pair(_CP_DIM) | curses.A_DIM,
+                    curses.color_pair(_CP_DIM),
                 )
             _draw_footer(self.win, "↑↓ champ  |  Entrée éditer  |  t changer type  |  ESC annuler")
             self.win.refresh()
@@ -672,13 +678,7 @@ def _wizard_main(stdscr: curses.window, edit: bool = False) -> bool:
             existing = load_config(CONFIG_FILE)
 
     wizard = Wizard(stdscr, existing=existing)
-    saved = wizard.run()
-    curses.endwin()
-    if saved:
-        print(f"\n✅  .devmenu.json créé dans {Path.cwd()}\n")
-    else:
-        print("\n⚠️   Wizard annulé — aucun fichier créé.\n")
-    return saved
+    return wizard.run()
 
 
 def main() -> int:
@@ -700,6 +700,10 @@ def main() -> int:
 
     try:
         result = _curses.wrapper(_wizard_main, edit=edit)
+        if result:
+            print(f"\n✅  .devmenu.json créé dans {Path.cwd()}\n")
+        else:
+            print("\n⚠️   Wizard annulé — aucun fichier créé.\n")
         return 0 if result else 1
 
     except KeyboardInterrupt:
