@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const labels = {active: "Actif", stopped: "Arrêté", transitioning: "En transition", unavailable: "Indisponible", error: "Erreur", unknown: "Non observé"};
 let token = "", cards = [], catalog = [], tagKeys = {}, polling = false, savingCards = false;
+let offline = false;
 const views = new Map(), pending = new Set();
 
 function node(tag, className, text) {
@@ -12,11 +13,21 @@ function node(tag, className, text) {
   return element;
 }
 
+class NetworkError extends Error {}
+
 async function api(path, method = "GET", body) {
   const headers = {};
   if (method !== "GET") Object.assign(headers, {"Content-Type": "application/json", "X-CSRF-Token": token});
-  const response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(75000)});
-  const data = await response.json();
+  let response, data;
+  try {
+    response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(75000)});
+    data = await response.json();
+  } catch (error) {
+    if (error instanceof TypeError || error.name === "TimeoutError") {
+      throw new NetworkError("Connexion au Hub interrompue.");
+    }
+    throw error;
+  }
   if (!response.ok) throw new Error(data.error || `Erreur HTTP ${response.status}`);
   return data;
 }
@@ -82,8 +93,17 @@ $("copy").onclick = async () => {
   }
 };
 
+function connectionLost(lost) {
+  if (offline === lost) return;
+  offline = lost;
+  $("connection").hidden = !lost;
+  $("manage").disabled = lost;
+  $("save-cards").disabled = lost || savingCards;
+  views.forEach(updateButtons);
+}
+
 function updateButtons(view) {
-  const busy = pending.has(view.element.dataset.id)
+  const busy = offline || pending.has(view.element.dataset.id)
     || view.lastState?.state === "transitioning";
 
   view.buttons.forEach((button) => {
@@ -127,7 +147,7 @@ function showState(id, state) {
 }
 
 async function control(id, action) {
-  if (pending.has(id)) return;
+  if (offline || pending.has(id)) return;
   pending.add(id);
   const view = views.get(id);
   const trigger = document.activeElement;
@@ -312,6 +332,23 @@ async function refresh() {
   if (polling) return;
   polling = true;
   try {
+    if (offline) {
+      // A restarted Hub has a new token and may serve a different catalog.
+      // Never replay a mutation or discard an open editor.
+      let session;
+      try { session = await api("/api/session"); }
+      catch { return; }
+      if (session.csrf_token !== token) {
+        if ($("manage-dialog").open) {
+          $("save-error").textContent = "Hub redémarré. Copiez vos modifications avant de fermer pour recharger.";
+        } else if (!pending.size && !savingCards) {
+          location.reload();
+        }
+        return;
+      }
+    }
+    const failures = [];
+    let responses = 0;
     await Promise.all(cards.map(async (card) => {
       const view = views.get(card.service_id);
       if (!view || pending.has(card.service_id)) return;
@@ -325,6 +362,7 @@ async function refresh() {
         const state = await api(`/api/services/${card.service_id}/status`);
         if (!isCurrent()) return;
 
+        responses++;
         showState(card.service_id, state);
 
         if ((view.native || !view.controlFeedback) && !state.error) {
@@ -332,11 +370,24 @@ async function refresh() {
           view.feedback.className = "feedback";
         }
       } catch (error) {
-        if (isCurrent()) {
-          showState(card.service_id, {state: "error", process: "unknown", http: null, error: error.message});
+        if (!isCurrent()) return;
+        if (error instanceof NetworkError) {
+          failures.push({id: card.service_id, isCurrent});
+          return;
         }
+        responses++;
+        showState(card.service_id, {state: "error", process: "unknown", http: null, error: error.message});
       }
     }));
+    const missed = failures.filter(item => item.isCurrent());
+    if (!responses && missed.length) {
+      connectionLost(true);
+      return;
+    }
+    if (responses) connectionLost(false);
+    for (const {id} of missed) {
+      showState(id, {state: "error", process: "unknown", http: null, error: "Observation impossible."});
+    }
   } finally { polling = false; }
 }
 
@@ -380,7 +431,7 @@ function manageCards() {
 
 $("cards-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (savingCards) return;
+  if (offline || savingCards) return;
   if (pending.size) { $("save-error").textContent = "Attendez la fin des opérations en cours."; return; }
   const selected = [];
   for (const editor of $("card-editors").children) {
@@ -410,7 +461,7 @@ $("cards-form").addEventListener("submit", async (event) => {
   } catch (error) { $("save-error").textContent = error.message; }
   finally {
     savingCards = false;
-    $("save-cards").disabled = false;
+    $("save-cards").disabled = offline;
     $("close-manage").disabled = false;
   }
 });

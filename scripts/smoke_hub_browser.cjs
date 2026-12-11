@@ -27,6 +27,19 @@ const {chromium} = require(modulePath);
     assert.ok(await info.evaluate(el => document.activeElement === el));
     await firstCard.locator("summary").press("Space");
     assert.equal(await page.locator(".card").count(), 2);
+    // Interrupt only the status reads, keeping the last observation on screen.
+    const statuses = "**/api/services/*/status";
+    const disconnect = route => route.abort("connectionrefused");
+    await page.route(statuses, disconnect);
+    await page.locator("#refresh").click();
+    await page.locator("#connection").waitFor();
+    assert.equal(await firstCard.locator(".badge").first().textContent(), "Arrêté");
+    assert.equal(await firstCard.locator(".actions button:disabled").count(), 3);
+    assert.ok(await page.locator("#manage").isDisabled());
+    await page.unroute(statuses, disconnect);
+    await page.locator("#connection").waitFor({state: "hidden", timeout: 12000});
+    assert.ok(await firstCard.getByRole("button", {name: "Démarrer"}).isEnabled());
+    assert.ok(await page.locator("#manage").isEnabled());
     // Historical cards have no invented manifest tags; personal tags need no registry edit.
     assert.equal(await page.locator(".card .tag").count(), 0);
     await page.screenshot({path: path.join(screenshots, "desktop.png"), fullPage: true});
