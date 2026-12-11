@@ -17,6 +17,7 @@ from typing import Any
 from devmenu.build_info import build_info
 from devmenu.hub.config import MAX_CONFIG, ConfigError, Store, decode_json
 from devmenu.hub.services import Busy, ControlError, Controller
+from devmenu.hub.vid2txt_identity import UNIT, observe
 
 
 class HTTPError(ValueError):
@@ -42,6 +43,7 @@ class HubServer(ThreadingHTTPServer):
         self.build = {**build_info(), "mode": "systemd" if systemd_managed else "foreground"}
         self.controller = controller or Controller(store.services)
         self.token = secrets.token_urlsafe(32)
+        self.identity_lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(16)
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
@@ -222,6 +224,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise HTTPError(405, "Méthode refusée.")
             cards = self.server.store.cards()
             catalog = self.server.store.catalog()
+            identity_ids = [
+                sid for sid, service in self.server.store.services.items() if service.unit == UNIT
+            ]
             # Share the validator's Unicode identity without changing stored presentation data.
             tag_keys = {tag: tag.casefold() for service in catalog for tag in service["tags"]}
             tag_keys.update(
@@ -234,17 +239,33 @@ class Handler(BaseHTTPRequestHandler):
                     "cards": cards,
                     "catalog": catalog,
                     "tag_keys": tag_keys,
+                    "identity_service_ids": identity_ids,
                 },
             )
             return
         match = re.fullmatch(
-            r"/api/services/([a-z][a-z0-9-]{0,63})/(status|logs|start|stop|restart)", path
+            r"/api/services/([a-z][a-z0-9-]{0,63})/(status|logs|start|stop|restart|identity)", path
         )
         if not match or match[1] not in self.server.store.services:
             raise HTTPError(404, "Route ou service inconnu.")
         sid, action = match.groups()
         controller = self.server.controller
         native = self.server.store.services[sid].backend == "native-windows"
+        if action == "identity":
+            if self.server.store.services[sid].unit != UNIT:
+                raise HTTPError(404, "Identité indisponible.")
+            if self.command != "POST":
+                raise HTTPError(405, "Observation par POST uniquement.")
+            if self._body() != {}:
+                raise HTTPError(400, "Observation sans arguments uniquement.")
+            if not self.server.identity_lock.acquire(blocking=False):
+                raise HTTPError(409, "Observation déjà en cours.")
+            try:
+                report = observe(controller.read_runner)
+            finally:
+                self.server.identity_lock.release()
+            self._json(200, report)
+            return
         if action in ("status", "logs"):
             if self.command != "GET":
                 raise HTTPError(405, "Lecture par GET uniquement.")
