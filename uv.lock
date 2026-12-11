@@ -496,7 +496,7 @@ wheels = [
 
 [[package]]
 name = "devmenu"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "windows-curses", marker = "sys_platform == 'win32'" },

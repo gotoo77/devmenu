@@ -7,6 +7,13 @@ Versioning : [Semantic Versioning](https://semver.org/lang/fr/)
 Note historique : le portail DevMenu Hub a été introduit après v1.0.0 par [P0.1 (#1)](https://github.com/gotoo77/devmenu/commit/f542bedf72fdef22ab7b0ba123923f3dd2ce0078). Ce commit historique non conventionnel ne figure pas dans les entrées générées automatiquement. Les anciennes sections ci-dessous sont conservées comme archives.
 
 - - -
+## [v1.2.0](https://github.com/gotoo77/devmenu/compare/e3b067b10b6538f2ff99f1a9afae844686b47a80..v1.2.0) - 2026-12-11
+#### Features
+- (**hub**) show Vid2Txt source, build and process identity on demand (#16) - ([74fe0ed](https://github.com/gotoo77/devmenu/commit/74fe0ede756a1ebe84b1c1b17663e69fe74e3e63)) - gotoo
+- (**hub**) simplify cards and preserve observations during disconnects (#15) - ([be96c93](https://github.com/gotoo77/devmenu/commit/be96c93f102e2d2a2a4e4d9b0b1aa3c3a55958f0)) - gotoo
+
+- - -
+
 ## [v1.1.0](https://github.com/gotoo77/devmenu/compare/f542bedf72fdef22ab7b0ba123923f3dd2ce0078..v1.1.0) - 2026-12-11
 #### Features
 - (**build**) expose runtime version and build provenance (#13) - ([3a500e2](https://github.com/gotoo77/devmenu/commit/3a500e243719f6d3c1ae76d00dd40c3578413d38)) - gotoo
