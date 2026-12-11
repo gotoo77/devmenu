@@ -33,10 +33,10 @@
     <button id="copy" type="button">Copier</button> <span id="copy-status" role="status"></span>
   </dialog>
   <dialog id="logs-dialog"><div class="dialog-heading"><h2 id="logs-title">Logs</h2><button id="close-logs" type="button">Fermer</button></div><p id="logs-info"></p><pre id="logs-output"></pre></dialog>
-  <dialog id="manage-dialog" aria-labelledby="manage-title"><div class="dialog-heading"><div><p class="eyebrow">PERSONNALISATION</p><h2 id="manage-title">Vos cartes</h2></div><button id="close-manage" type="button">Fermer</button></div><p>Sélectionnez les services à afficher et personnalisez leur présentation et vos tags personnels. Les tags du manifeste restent en lecture seule et s’ajoutent aux vôtres. Les définitions exécutables restent dans le registre local de confiance.</p><form id="cards-form"><div id="card-editors"></div><p id="save-error" role="alert"></p><button class="primary" id="save-cards" type="submit">Enregistrer</button></form></dialog>
+  <dialog id="manage-dialog" aria-labelledby="manage-title"><div class="dialog-heading"><div><p class="eyebrow">PERSONNALISATION</p><h2 id="manage-title">Vos cartes</h2></div><button id="close-manage" type="button">Fermer</button></div><p>Sélectionnez les services à afficher et personnalisez leur présentation et vos tags personnels. Les tags du manifeste restent en lecture seule et s’ajoutent aux vôtres. Les définitions exécutables restent dans le registre local de confiance.</p><div id="catalog-result" role="status"></div><form id="cards-form"><div id="card-editors"></div><p id="save-error" role="alert"></p><button class="primary" id="save-cards" type="submit">Enregistrer</button></form></dialog>
   <dialog id="add-dialog" aria-labelledby="add-title">
     <div class="dialog-heading"><h2 id="add-title">Ajouter une application</h2><button id="close-add" type="button">Fermer</button></div>
-    <p>L’ajout se prépare dans un terminal, sur la machine qui exécute le Hub (dans WSL si le Hub y tourne). Cette aide n’exécute aucune commande.</p>
+    <p>L’ajout se prépare dans un terminal, sur la machine qui exécute le Hub (dans WSL si le Hub y tourne). Seul le terminal peut enregistrer une définition.</p>
     <ol class="add-steps">
       <li><strong>Préparer le manifeste.</strong> Pour une application web, déclarez une unité systemd utilisateur et une URL HTTP sur 127.0.0.1. Pour piloter l’application, son unité doit être installée séparément ; l’enregistrement accepte aussi une unité absente, sans l’installer ni vérifier sa disponibilité. Créez un fichier <code>.devmenu-hub.json</code> dans son projet, en adaptant cet exemple :
         <pre>{
@@ -72,10 +72,11 @@
         <pre>devmenu-hub register /chemin/projet/.devmenu-hub.json --dry-run</pre>Vérifiez la définition et le verdict AJOUT / NO-OP / REFUS. Le registre doit déjà exister ; n’utilisez pas <code>init</code> pour ajouter une application.</li>
       <li><strong>Enregistrer explicitement.</strong> Si la définition est correcte :
         <pre>devmenu-hub register /chemin/projet/.devmenu-hub.json --apply</pre>L’enregistrement n’installe ni ne démarre l’application. Une collision d’identifiant, d’unité, d’URL ou de chemin d’exécutable natif est refusée ; une définition identique est un NO-OP.</li>
-      <li><strong>Redémarrer le Hub.</strong> Arrêtez le processus du Hub dans son terminal puis relancez-le avec la même configuration :
-        <pre>devmenu-hub serve</pre>Si le Hub utilisait un port personnalisé, conservez-le aussi, par exemple <code>devmenu-hub serve --port 8890</code>, puis ouvrez son adresse habituelle. Actualiser la page ne recharge pas le registre. Les services web continuent à fonctionner. Fermez les applications natives avant de redémarrer le Hub pour éviter de perdre leur suivi.</li>
-      <li><strong>Afficher la nouvelle carte.</strong> Rechargez la page, ouvrez « Gérer les cartes », cochez l’application puis cliquez sur « Enregistrer ».</li>
+      <li><strong>Recharger le catalogue.</strong> Le Hub accepte les ajouts sans interrompre les applications. Pour modifier ou retirer une définition existante, un redémarrage reste nécessaire.</li>
+      <li><strong>Afficher la nouvelle carte.</strong> Cochez l’application dans « Gérer les cartes » puis cliquez sur « Enregistrer ».</li>
     </ol>
+    <button id="reload-catalog" type="button" class="primary" disabled>Recharger le catalogue</button>
+    <p id="reload-status" role="status"></p>
     <p>Si vous lancez le Hub via <code>uv run --locked</code>, gardez ce préfixe pour ces commandes depuis le dépôt devmenu. Pour une configuration personnalisée, ajoutez <code>--config-dir /chemin/absolu/config</code> avant <code>register</code> et <code>serve</code>, avec le même répertoire à chaque étape.</p>
   </dialog>
 </body>
