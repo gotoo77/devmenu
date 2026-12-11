@@ -38,7 +38,7 @@ const {chromium} = require(modulePath);
     assert.ok(await page.locator("#manage").isDisabled());
     await page.unroute(statuses, disconnect);
     await page.locator("#connection").waitFor({state: "hidden", timeout: 12000});
-    assert.ok(await firstCard.getByRole("button", {name: "Démarrer"}).isEnabled());
+    assert.ok(await firstCard.getByRole("button", {name: "Démarrer", exact: true}).isEnabled());
     assert.ok(await page.locator("#manage").isEnabled());
     // Historical cards have no invented manifest tags; personal tags need no registry edit.
     assert.equal(await page.locator(".card .tag").count(), 0);
