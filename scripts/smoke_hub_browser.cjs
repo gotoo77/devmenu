@@ -13,8 +13,33 @@ const {chromium} = require(modulePath);
   await page.route("**/*", (route) => route.request().url().startsWith(origin + "/") ? route.continue() : route.abort());
   try {
     await page.goto(origin);
-    await page.locator(".card").first().getByText("Dernière observation", {exact: false}).waitFor();
+    const firstCard = page.locator(".card").first();
+    await firstCard.locator('.badge[data-state="stopped"]').first().waitFor();
+    assert.equal(await firstCard.locator("details").evaluate(el => el.open), false);
+    assert.equal(await firstCard.locator(".actions svg").count(), 5);
+    await firstCard.locator("summary").press("Enter");
+    await firstCard.getByText("Dernière observation", {exact: false}).waitFor();
+    const info = firstCard.getByRole("button", {name: "Diagnostic"});
+    await info.press("Enter");
+    await page.locator("#diagnostic").waitFor();
+    assert.match(await page.locator("#diagnostic-text").textContent(), /Processus géré/);
+    await page.keyboard.press("Escape");
+    assert.ok(await info.evaluate(el => document.activeElement === el));
+    await firstCard.locator("summary").press("Space");
     assert.equal(await page.locator(".card").count(), 2);
+    // Interrupt only the status reads, keeping the last observation on screen.
+    const statuses = "**/api/services/*/status";
+    const disconnect = route => route.abort("connectionrefused");
+    await page.route(statuses, disconnect);
+    await page.locator("#refresh").click();
+    await page.locator("#connection").waitFor();
+    assert.equal(await firstCard.locator(".badge").first().textContent(), "Arrêté");
+    assert.equal(await firstCard.locator(".actions button:disabled").count(), 3);
+    assert.ok(await page.locator("#manage").isDisabled());
+    await page.unroute(statuses, disconnect);
+    await page.locator("#connection").waitFor({state: "hidden", timeout: 12000});
+    assert.ok(await firstCard.getByRole("button", {name: "Démarrer", exact: true}).isEnabled());
+    assert.ok(await page.locator("#manage").isEnabled());
     // Historical cards have no invented manifest tags; personal tags need no registry edit.
     assert.equal(await page.locator(".card .tag").count(), 0);
     await page.screenshot({path: path.join(screenshots, "desktop.png"), fullPage: true});
@@ -278,6 +303,25 @@ const {chromium} = require(modulePath);
     assert.deepEqual(await video.locator(".tag").allTextContents(), ["Mobile"]);
     await page.screenshot({path: path.join(screenshots, "mobile.png"), fullPage: true});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    const targets = await video.locator(".actions > *").evaluateAll(items =>
+      items.map(item => [item.offsetWidth, item.offsetHeight, item.title, item.getAttribute("aria-label")]));
+    assert.equal(targets.length, 5);
+    assert.ok(targets.every(([w, h, title, label]) => w >= 44 && h >= 44 && title && title === label));
+
+    // UI fixture only. No native launcher or personal application is involved.
+    const game = {service_id: "game", name: "Jeu", description: "Test", icon: "G", category: "Jeux"};
+    await page.route(origin + "/api/cards", route => route.fulfill({json: {
+      cards: [game], catalog: [{...game, backend: "native-windows", tags: []}], tag_keys: {},
+    }}));
+    await page.route(origin + "/api/services/game/status", route => route.fulfill({
+      json: {process: "active", state: "active", exit_code: null},
+    }));
+    await page.reload();
+    const gameCard = page.locator('.card[data-id="game"]');
+    await gameCard.getByRole("button", {name: "En cours d’exécution"}).waitFor();
+    assert.equal(await gameCard.locator(".actions > *").count(), 1);
+    assert.ok(await gameCard.locator(".actions button").isDisabled());
+    assert.equal(await gameCard.locator(".actions svg").count(), 1);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
