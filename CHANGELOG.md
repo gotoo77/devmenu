@@ -7,6 +7,19 @@ Versioning : [Semantic Versioning](https://semver.org/lang/fr/)
 Note historique : le portail DevMenu Hub a été introduit après v1.0.0 par [P0.1 (#1)](https://github.com/gotoo77/devmenu/commit/f542bedf72fdef22ab7b0ba123923f3dd2ce0078). Ce commit historique non conventionnel ne figure pas dans les entrées générées automatiquement. Les anciennes sections ci-dessous sont conservées comme archives.
 
 - - -
+## [v1.1.0](https://github.com/gotoo77/devmenu/compare/f542bedf72fdef22ab7b0ba123923f3dd2ce0078..v1.1.0) - 2026-12-11
+#### Features
+- (**build**) expose runtime version and build provenance (#13) - ([3a500e2](https://github.com/gotoo77/devmenu/commit/3a500e243719f6d3c1ae76d00dd40c3578413d38)) - gotoo
+- (**hub**) support persistent systemd supervision (#7) - ([ce974ff](https://github.com/gotoo77/devmenu/commit/ce974ffdde920c594ca18743e36f720dd12025e0)) - gotoo
+- (**hub**) native Windows application support (#4) - ([08ad717](https://github.com/gotoo77/devmenu/commit/08ad717c86bdecd82838a1182a57c3279301e050)) - gotoo
+- (**hub**) add application manifests and extensible catalog (#2) - ([249f132](https://github.com/gotoo77/devmenu/commit/249f132728a680d75858e2081ab2d06dce75b4dd)) - gotoo
+- introduce visual identity and improve TUI readability (#11) - ([72aa7f5](https://github.com/gotoo77/devmenu/commit/72aa7f59e72b6f15933289b3e0ee80ecb65fe1cf)) - gotoo
+#### Bug Fixes
+- (**hub**) bound read client lifecycle and shutdown (Jankul audit) (#6) - ([a37ec41](https://github.com/gotoo77/devmenu/commit/a37ec413d3b32479827a356696fbc3adc336fcf6)) - gotoo
+- (**hub**) handle disconnected HTTP clients (#3) - ([acec290](https://github.com/gotoo77/devmenu/commit/acec2902f75620cac80cd9eef6e5ed280d71fafb)) - gotoo
+
+- - -
+
 
 ## [1.0.0] — 2025-XX-XX
 
