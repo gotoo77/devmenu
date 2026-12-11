@@ -14,6 +14,7 @@ from importlib.resources import files
 from socketserver import TCPServer
 from typing import Any
 
+from devmenu.build_info import build_info
 from devmenu.hub.config import MAX_CONFIG, ConfigError, Store, decode_json
 from devmenu.hub.services import Busy, ControlError, Controller
 
@@ -30,9 +31,15 @@ class HubServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(
-        self, store: Store, port: int = 8790, controller: Controller | None = None
+        self,
+        store: Store,
+        port: int = 8790,
+        controller: Controller | None = None,
+        *,
+        systemd_managed: bool = False,
     ) -> None:
         self.store = store
+        self.build = {**build_info(), "mode": "systemd" if systemd_managed else "foreground"}
         self.controller = controller or Controller(store.services)
         self.token = secrets.token_urlsafe(32)
         self.slots = threading.BoundedSemaphore(16)
@@ -199,7 +206,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/session":
             if self.command != "GET":
                 raise HTTPError(405, "Méthode refusée.")
-            self._json(200, {"csrf_token": self.server.token, "origin": self.server.origin})
+            self._json(
+                200,
+                {
+                    "csrf_token": self.server.token,
+                    "origin": self.server.origin,
+                    "build": self.server.build,
+                },
+            )
             return
         if path == "/api/cards":
             if self.command == "PUT":

@@ -21,6 +21,7 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
+from devmenu.build_info import version_text
 from devmenu.core.config import (
     dump_effective_config,
     load_config,
@@ -89,7 +90,7 @@ def _launch_wizard(config_path: Path) -> bool:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="devmenu",
-        description="Menu de développement interactif (v1.0)",
+        description="Menu de développement interactif",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Exemples :
@@ -103,6 +104,8 @@ Exemples :
   devmenu --ci --profile prod --run "Deploy"
         """,
     )
+
+    parser.add_argument("--version", action="store_true", help="Afficher la version et le build")
 
     # Config
     parser.add_argument(
@@ -252,6 +255,9 @@ def _handle_tui(args: argparse.Namespace, theme: ConsoleTheme) -> int:
 def main() -> int:
     parser = _build_parser()
     args = parser.parse_args()
+    if args.version:
+        print(f"DevMenu {version_text()}")
+        return 0
     theme = ConsoleTheme()
 
     try:

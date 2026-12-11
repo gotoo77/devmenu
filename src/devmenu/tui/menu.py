@@ -14,7 +14,8 @@ import threading
 from contextlib import suppress
 from pathlib import Path
 
-from devmenu import autosubmenu
+from devmenu import __version__, autosubmenu
+from devmenu.build_info import build_info, version_text
 from devmenu.core.config import load_config, save_config
 from devmenu.core.constants import (
     CONFIG_FILE,
@@ -53,6 +54,7 @@ class DevMenu:
         self.stdscr = stdscr
         self.theme = CursesTheme()
         self.theme.setup()
+        self.build_identity = build_info()
 
         self.config_path = Path(config_path)
         self.local_path = Path(local_path) if local_path else None
@@ -115,7 +117,7 @@ class DevMenu:
 
     def _draw_header(self, reload_flash: bool = False) -> None:
         h, w = self.stdscr.getmaxyx()
-        title = f">_ DevMenu | {self.config.project.icon} {self.config.project.name}"
+        title = f">_ DevMenu v{__version__} | {self.config.project.icon} {self.config.project.name}"
         self._safe(0, 0, "═" * (w - 1), self.theme.pair("title"))
         self._safe(1, 2, title, self.theme.pair("title") | curses.A_BOLD)
 
@@ -233,6 +235,9 @@ class DevMenu:
             )
 
         self._safe(h - 2, 0, "─" * (w - 1), self.theme.pair("dim"))
+        b = self.build_identity
+        summary = f"{b['commit'][:7]} | {b['state']} | {b['provenance']} | Python {b['python']} | {b['platform']}"
+        self._safe(h - 1, 2, summary, self.theme.pair("text"))
         self.stdscr.refresh()
 
     # ── Boucle de saisie ─────────────────────────────────────────────────
@@ -497,6 +502,7 @@ class DevMenu:
         curses.endwin()
         proj = self.config.project
         print(self.theme.info(f"\n{self.theme.icon('info')} Informations du projet\n"))
+        print(f"DevMenu    : {version_text()}")
         print(f"Nom        : {proj.name}")
         print(f"Type       : {proj.type}")
         print(f"Langue     : {proj.lang}")
