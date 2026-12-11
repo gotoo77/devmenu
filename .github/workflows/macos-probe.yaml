@@ -1,0 +1,41 @@
+name: macOS runner probe
+
+on:
+  push:
+    branches: [exp/ci-macos-runners]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Runner identity
+        run: |
+          uname -m
+          sw_vers
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.10.9"
+          require-checksums: true
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev --extra all
+
+      - name: Run tests
+        run: uv run --locked --extra dev --extra all pytest tests/ -v --tb=short --cov=src/devmenu --cov-report=xml
