@@ -333,6 +333,106 @@ function filterCards() {
   $("summary").textContent = `${visible} / ${cards.length} application${cards.length > 1 ? "s" : ""} · contrôles locaux`;
 }
 
+function cardHeading(element, card, native) {
+  element.classList.toggle("windows-card", native);
+  const top = node("div", "card-top"), title = node("div");
+  const category = node("p", "category", card.category);
+  if (native) category.append(node("span", "platform", "Windows"));
+  title.append(category, node("h3", "", card.name));
+  top.append(node("span", "icon", card.icon), title);
+  return top;
+}
+
+// A single Bash argument. No user text outside quotes, including apostrophes.
+// Escape non-ASCII and control characters to keep clipboard data on one safe line.
+function addCommand(manifest) {
+  const arg = JSON.stringify(manifest).replace(/['!\x7f-\uffff]/g,
+    ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  return "devmenu-hub add '" + arg + "'";
+}
+
+const assistant = $("assistant");
+let preparedService = null;
+
+function registrationStep(service) {
+  preparedService = service;
+  const button = $("reload-catalog"), status = $("reload-status");
+  $("manual-reload").hidden = Boolean(service);
+  button.textContent = service ? "Vérifier l’enregistrement" : "Recharger le catalogue";
+  status.textContent = service ? "En attente de confirmation dans le terminal." : "";
+  if (service) {
+    $("verify-area").append(button, status);
+  } else {
+    $("manual-reload").append(button);
+    $("manual-reload").after(status);
+  }
+}
+
+function clearDraft() {
+  assistant.reset();
+  updateDraft();
+}
+
+$("discard-draft").addEventListener("click", clearDraft);
+function updateDraft() {
+  const backend = assistant.elements.namedItem("backend").value;
+  for (const label of assistant.querySelectorAll("[data-kind]")) {
+    label.hidden = label.dataset.kind !== backend;
+    label.querySelector("input").disabled = label.hidden;
+  }
+  registrationStep(null);
+  $("prepared").hidden = true;
+  for (const id of ["draft-error", "copy-result", "add-command", "manifest-json"]) $(id).textContent = "";
+  const data = Object.fromEntries(new FormData(assistant));
+  const card = {icon: data.icon || "📦", name: data.name.trim() || "Mon application", category: data.category.trim() || "Catégorie"};
+  const draft = $("draft");
+  draft.replaceChildren(cardHeading(draft, card, backend === "native-windows"));
+  if (data.description.trim()) draft.append(node("p", "description", data.description));
+  return data;
+}
+
+assistant.addEventListener("input", updateDraft);
+assistant.addEventListener("submit", event => {
+  event.preventDefault();
+  const data = updateDraft();
+  const fail = text => { $("draft-error").textContent = text; };
+  if (Object.entries(data).some(([key, value]) => key !== "tags" && !value.trim())) {
+    return fail("Remplissez les champs obligatoires.");
+  }
+  data.tags = data.tags.split(",").map(tag => tag.trim()).filter(Boolean);
+  if (data.tags.length > 16 || data.tags.some(tag => [...tag].length > 48)) {
+    return fail("16 tags maximum, chacun de 48 caractères au plus.");
+  }
+  if (data.backend === "systemd") {
+    data.url = "http://127.0.0.1:" + Number(data.port);
+    delete data.port;
+  } else {
+    const valid = path => /^\/mnt\/[a-z]\/[^/]/.test(path) && path.split("/").slice(3)
+      .every(part => part && !/[. ]$|[\\:*?"<>|]/.test(part));
+    if (!valid(data.executable) || !/\.exe$/i.test(data.executable) || !valid(data.working_directory)) {
+      return fail("Indiquez un .exe et un dossier au format /mnt/i/Jeux/Mon jeu, sans argument.");
+    }
+  }
+  const manifest = {schema_version: 1, service: data};
+  const command = addCommand(manifest);
+  $("manifest-json").textContent = JSON.stringify(manifest, null, 2);
+  $("prepared").hidden = false;
+  registrationStep(data);
+  const long = command.length > 4000;
+  $("copy-command").disabled = long;
+  $("add-command").textContent = long ? "Commande trop longue pour le terminal. Utilisez le manifeste ci-dessous et l’ajout manuel." : command;
+  $("add-command").focus();
+});
+$("copy-command").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("add-command").textContent);
+    $("copy-result").textContent = "Commande copiée.";
+  } catch {
+    $("copy-result").textContent = "Sélectionnez et copiez la commande ci-dessus.";
+  }
+});
+updateDraft();
+
 function renderCards(identityIds = []) {
   views.clear();
   $("cards").replaceChildren();
@@ -342,10 +442,8 @@ function renderCards(identityIds = []) {
     const service = catalog.find((item) => item.service_id === card.service_id);
     const element = node("article", "card");
     element.dataset.id = card.service_id;
-    const top = node("div", "card-top"), title = node("div");
-    title.append(node("p", "category", card.category), node("h3", "", card.name));
-    top.append(node("span", "icon", card.icon), title);
     const native = service.backend === "native-windows";
+    const top = cardHeading(element, card, native);
     const url = native
       ? node("p", "url", "Application native Windows")
       : node("a", "url", service.url);
@@ -561,14 +659,17 @@ $("close-manage").addEventListener("click", () => { if (!savingCards) $("manage-
 $("manage-dialog").addEventListener("cancel", (event) => { if (savingCards) event.preventDefault(); });
 $("manage").addEventListener("click", manageCards);
 $("add-application").addEventListener("click", () => {
-  $("reload-status").textContent = "";
+  if (!preparedService) $("reload-status").textContent = "";
   $("add-dialog").showModal();
 });
 $("add-dialog").addEventListener("cancel", event => { if (reloading) event.preventDefault(); });
 $("reload-catalog").addEventListener("click", async () => {
   if (offline || reloading) return;
   const status = $("reload-status");
+  const expected = preparedService;
   reloading = true;
+  assistant.inert = true;
+  $("discard-draft").disabled = true;
   $("reload-catalog").disabled = true;
   $("close-add").disabled = true;
   status.textContent = "Lecture du catalogue…";
@@ -576,8 +677,28 @@ $("reload-catalog").addEventListener("click", async () => {
     const data = await api("/api/catalog/reload", "POST", {});
     // Existing definitions cannot change. Keep live cards, filters and pending controls.
     catalog = data.catalog;
+    if (expected) {
+      const match = catalog.find(item => item.service_id === expected.id);
+      if (!match) {
+        status.textContent = expected.name + " est absent du catalogue. Exécutez la commande, confirmez avec oui puis réessayez. Si vous l’avez déjà fait, vérifiez le registre cible.";
+        return;
+      }
+      if (match.name !== expected.name || (match.backend || "systemd") !== expected.backend
+          || (match.url || null) !== (expected.url || null)) {
+        status.textContent = "Cet identifiant désigne déjà une autre application. Vérifiez la définition dans le terminal.";
+        return;
+      }
+      clearDraft();
+    }
     $("add-dialog").close();
     manageCards();
+    if (expected) {
+      const checkbox = $("card-editors").querySelector('.editor[data-id="' + expected.id + '"] input[type=checkbox]');
+      $("catalog-result").textContent = expected.name + (checkbox.checked
+        ? " est déjà sélectionnée." : " figure au catalogue. Cochez sa carte puis enregistrez.");
+      checkbox.focus();
+      return;
+    }
     $("catalog-result").textContent = data.added
       ? `Applications ajoutées au catalogue : ${data.added}. Cochez celles à afficher.`
       : "Catalogue à jour. Sélectionnez les applications à afficher.";
@@ -585,6 +706,8 @@ $("reload-catalog").addEventListener("click", async () => {
     status.textContent = `Rechargement non confirmé. ${error.message}`;
   } finally {
     reloading = false;
+    assistant.inert = false;
+    $("discard-draft").disabled = false;
     $("reload-catalog").disabled = offline;
     $("close-add").disabled = false;
   }

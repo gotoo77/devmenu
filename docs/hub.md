@@ -272,10 +272,16 @@ Le rechargement ne lance aucun service et ne réécrit ni le registre ni les car
   Retirer une carte **n'arrête pas** son application. Pour contrôler un service
   masqué, remettre sa carte.
 
-« Ajouter une application » ouvre l'aide intégrée : manifeste à adapter,
-`register --dry-run` puis `--apply` dans un terminal, rechargement du
-catalogue avec la même configuration et sélection de la
-nouvelle carte. Aucun enregistrement de commande depuis le navigateur.
+« Ajouter une application » prépare localement un manifeste et une commande Bash.
+Le formulaire ne transmet ni chemins ni commandes au serveur. Les cartes Windows
+natives portent la mention Windows et une teinte violette, y compris dans l’aperçu.
+Depuis l’environnement du Hub, exécuter la commande `devmenu-hub add '<JSON>'`.
+Si nécessaire, préfixer avec `uv run --locked` et placer `--config-dir /chemin/absolu`
+avant `add`. Ne pas saisir de secrets (historique du shell). Vérifier la cible et la
+définition puis taper `oui`. Le CLI vérifie à nouveau le registre sous verrou.
+Une définition identique ne produit aucune écriture. Le parcours par fichier
+`register --dry-run` puis `--apply` reste disponible. Après ajout, recharger le
+catalogue et sélectionner la carte. Aucun service n’est installé ou démarré.
 Les configurations P0.1/P0.2 restent lisibles sans migration ; les anciens
 exécutables peuvent refuser le nouveau champ `personal_tags` une fois utilisé.
 

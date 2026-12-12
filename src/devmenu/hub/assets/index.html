@@ -36,7 +36,44 @@
   <dialog id="manage-dialog" aria-labelledby="manage-title"><div class="dialog-heading"><div><p class="eyebrow">PERSONNALISATION</p><h2 id="manage-title">Vos cartes</h2></div><button id="close-manage" type="button">Fermer</button></div><p>Sélectionnez les services à afficher et personnalisez leur présentation et vos tags personnels. Les tags du manifeste restent en lecture seule et s’ajoutent aux vôtres. Les définitions exécutables restent dans le registre local de confiance.</p><div id="catalog-result" role="status"></div><form id="cards-form"><div id="card-editors"></div><p id="save-error" role="alert"></p><button class="primary" id="save-cards" type="submit">Enregistrer</button></form></dialog>
   <dialog id="add-dialog" aria-labelledby="add-title">
     <div class="dialog-heading"><h2 id="add-title">Ajouter une application</h2><button id="close-add" type="button">Fermer</button></div>
-    <p>L’ajout se prépare dans un terminal, sur la machine qui exécute le Hub (dans WSL si le Hub y tourne). Seul le terminal peut enregistrer une définition.</p>
+    <div class="reload-row" id="manual-reload">
+      <span>Déjà enregistrée dans le terminal ?</span>
+      <button id="reload-catalog" type="button" disabled>Recharger le catalogue</button>
+    </div>
+    <p id="reload-status" role="status"></p>
+    <form id="assistant" method="dialog" autocomplete="off">
+      <h3>1. Configurer l’application</h3>
+      <div class="editor-fields">
+        <label class="wide">Type d’application
+          <select name="backend"><option value="systemd">Service web · systemd</option><option value="native-windows">Windows natif · via WSL</option></select>
+        </label>
+        <label>Nom<input name="name" required maxlength="200" placeholder="Mon application"></label>
+        <label>Identifiant<input name="id" required maxlength="64" pattern="[a-z][a-z0-9\-]{0,63}" placeholder="mon-application" title="Commencez par une lettre minuscule, puis utilisez a-z, 0-9 ou un tiret."></label>
+        <label>Catégorie<input name="category" required maxlength="100" placeholder="Outils"></label>
+        <label>Icône<input name="icon" required maxlength="32" value="📦"></label>
+        <label class="wide">Description<input name="description" required maxlength="1000" placeholder="À quoi sert cette application ?"></label>
+        <label class="wide">Tags facultatifs, séparés par des virgules<input name="tags" placeholder="Local, Python"></label>
+        <label data-kind="systemd">Unité systemd utilisateur<input name="unit" maxlength="128" required pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*\.service" placeholder="mon-application.service"></label>
+        <label data-kind="systemd">Port HTTP sur 127.0.0.1<input name="port" type="number" min="1" max="65535" required placeholder="8000"></label>
+        <label class="wide" data-kind="native-windows" hidden>Exécutable Windows (chemin WSL)<input name="executable" required disabled maxlength="4096" placeholder="/mnt/i/Jeux/Minoku/Minoku.exe"></label>
+        <label class="wide" data-kind="native-windows" hidden>Dossier de travail<input name="working_directory" required disabled maxlength="4096" placeholder="/mnt/i/Jeux/Minoku"></label>
+      </div>
+      <p class="eyebrow">Aperçu de la carte</p>
+      <div id="draft" class="draft"></div>
+      <button class="primary" type="submit">Préparer la commande</button>
+      <p id="draft-error" role="alert"></p>
+    </form>
+    <div id="prepared" hidden>
+      <h3>2. Enregistrer dans le terminal</h3>
+      <p>Copiez et exécutez la commande dans un terminal du Hub (WSL sous Windows). Vérifiez la définition et le registre cible, puis tapez <code>oui</code>. Aucun programme ne sera lancé.</p>
+      <pre id="add-command" tabindex="0"></pre>
+      <button id="copy-command" type="button">Copier la commande</button> <span id="copy-result" role="status"></span>
+      <h3>3. Vérifier l’enregistrement</h3>
+      <div id="verify-area"></div>
+      <button id="discard-draft" type="button">Effacer le brouillon</button>
+      <details><summary>Voir le manifeste JSON</summary><pre id="manifest-json"></pre></details>
+    </div>
+    <details id="manual-add"><summary>Ajout manuel et configuration personnalisée</summary>
     <ol class="add-steps">
       <li><strong>Préparer le manifeste.</strong> Pour une application web, déclarez une unité systemd utilisateur et une URL HTTP sur 127.0.0.1. Pour piloter l’application, son unité doit être installée séparément ; l’enregistrement accepte aussi une unité absente, sans l’installer ni vérifier sa disponibilité. Créez un fichier <code>.devmenu-hub.json</code> dans son projet, en adaptant cet exemple :
         <pre>{
@@ -75,9 +112,8 @@
       <li><strong>Recharger le catalogue.</strong> Le Hub accepte les ajouts sans interrompre les applications. Pour modifier ou retirer une définition existante, un redémarrage reste nécessaire.</li>
       <li><strong>Afficher la nouvelle carte.</strong> Cochez l’application dans « Gérer les cartes » puis cliquez sur « Enregistrer ».</li>
     </ol>
-    <button id="reload-catalog" type="button" class="primary" disabled>Recharger le catalogue</button>
-    <p id="reload-status" role="status"></p>
     <p>Si vous lancez le Hub via <code>uv run --locked</code>, gardez ce préfixe pour ces commandes depuis le dépôt devmenu. Pour une configuration personnalisée, ajoutez <code>--config-dir /chemin/absolu/config</code> avant <code>register</code> et <code>serve</code>, avec le même répertoire à chaque étape.</p>
+    </details>
   </dialog>
 </body>
 </html>
