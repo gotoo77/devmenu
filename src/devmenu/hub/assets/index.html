@@ -36,12 +36,13 @@
   <dialog id="manage-dialog" aria-labelledby="manage-title"><div class="dialog-heading"><div><p class="eyebrow">PERSONNALISATION</p><h2 id="manage-title">Vos cartes</h2></div><button id="close-manage" type="button">Fermer</button></div><p>Sélectionnez les services à afficher et personnalisez leur présentation et vos tags personnels. Les tags du manifeste restent en lecture seule et s’ajoutent aux vôtres. Les définitions exécutables restent dans le registre local de confiance.</p><div id="catalog-result" role="status"></div><form id="cards-form"><div id="card-editors"></div><p id="save-error" role="alert"></p><button class="primary" id="save-cards" type="submit">Enregistrer</button></form></dialog>
   <dialog id="add-dialog" aria-labelledby="add-title">
     <div class="dialog-heading"><h2 id="add-title">Ajouter une application</h2><button id="close-add" type="button">Fermer</button></div>
-    <div class="reload-row">
+    <div class="reload-row" id="manual-reload">
       <span>Déjà enregistrée dans le terminal ?</span>
       <button id="reload-catalog" type="button" disabled>Recharger le catalogue</button>
     </div>
     <p id="reload-status" role="status"></p>
     <form id="assistant" method="dialog" autocomplete="off">
+      <h3>1. Configurer l’application</h3>
       <div class="editor-fields">
         <label class="wide">Type d’application
           <select name="backend"><option value="systemd">Service web · systemd</option><option value="native-windows">Windows natif · via WSL</option></select>
@@ -63,10 +64,13 @@
       <p id="draft-error" role="alert"></p>
     </form>
     <div id="prepared" hidden>
-      <p>Dans WSL, lancez cette commande depuis l’environnement du Hub. Vérifiez le registre et la définition, puis tapez <code>oui</code> pour confirmer. Rien ne sera installé ni lancé.</p>
+      <h3>2. Enregistrer dans le terminal</h3>
+      <p>Copiez et exécutez la commande dans un terminal du Hub (WSL sous Windows). Vérifiez la définition et le registre cible, puis tapez <code>oui</code>. Aucun programme ne sera lancé.</p>
       <pre id="add-command" tabindex="0"></pre>
       <button id="copy-command" type="button">Copier la commande</button> <span id="copy-result" role="status"></span>
-      <p>Après confirmation, cliquez sur « Recharger le catalogue » en haut de cette fenêtre.</p>
+      <h3>3. Vérifier l’enregistrement</h3>
+      <div id="verify-area"></div>
+      <button id="discard-draft" type="button">Effacer le brouillon</button>
       <details><summary>Voir le manifeste JSON</summary><pre id="manifest-json"></pre></details>
     </div>
     <details id="manual-add"><summary>Ajout manuel et configuration personnalisée</summary>

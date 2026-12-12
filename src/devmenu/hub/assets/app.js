@@ -352,12 +352,35 @@ function addCommand(manifest) {
 }
 
 const assistant = $("assistant");
+let preparedService = null;
+
+function registrationStep(service) {
+  preparedService = service;
+  const button = $("reload-catalog"), status = $("reload-status");
+  $("manual-reload").hidden = Boolean(service);
+  button.textContent = service ? "Vérifier l’enregistrement" : "Recharger le catalogue";
+  status.textContent = service ? "En attente de confirmation dans le terminal." : "";
+  if (service) {
+    $("verify-area").append(button, status);
+  } else {
+    $("manual-reload").append(button);
+    $("manual-reload").after(status);
+  }
+}
+
+function clearDraft() {
+  assistant.reset();
+  updateDraft();
+}
+
+$("discard-draft").addEventListener("click", clearDraft);
 function updateDraft() {
   const backend = assistant.elements.namedItem("backend").value;
   for (const label of assistant.querySelectorAll("[data-kind]")) {
     label.hidden = label.dataset.kind !== backend;
     label.querySelector("input").disabled = label.hidden;
   }
+  registrationStep(null);
   $("prepared").hidden = true;
   for (const id of ["draft-error", "copy-result", "add-command", "manifest-json"]) $(id).textContent = "";
   const data = Object.fromEntries(new FormData(assistant));
@@ -394,6 +417,7 @@ assistant.addEventListener("submit", event => {
   const command = addCommand(manifest);
   $("manifest-json").textContent = JSON.stringify(manifest, null, 2);
   $("prepared").hidden = false;
+  registrationStep(data);
   const long = command.length > 4000;
   $("copy-command").disabled = long;
   $("add-command").textContent = long ? "Commande trop longue pour le terminal. Utilisez le manifeste ci-dessous et l’ajout manuel." : command;
@@ -635,14 +659,17 @@ $("close-manage").addEventListener("click", () => { if (!savingCards) $("manage-
 $("manage-dialog").addEventListener("cancel", (event) => { if (savingCards) event.preventDefault(); });
 $("manage").addEventListener("click", manageCards);
 $("add-application").addEventListener("click", () => {
-  $("reload-status").textContent = "";
+  if (!preparedService) $("reload-status").textContent = "";
   $("add-dialog").showModal();
 });
 $("add-dialog").addEventListener("cancel", event => { if (reloading) event.preventDefault(); });
 $("reload-catalog").addEventListener("click", async () => {
   if (offline || reloading) return;
   const status = $("reload-status");
+  const expected = preparedService;
   reloading = true;
+  assistant.inert = true;
+  $("discard-draft").disabled = true;
   $("reload-catalog").disabled = true;
   $("close-add").disabled = true;
   status.textContent = "Lecture du catalogue…";
@@ -650,8 +677,28 @@ $("reload-catalog").addEventListener("click", async () => {
     const data = await api("/api/catalog/reload", "POST", {});
     // Existing definitions cannot change. Keep live cards, filters and pending controls.
     catalog = data.catalog;
+    if (expected) {
+      const match = catalog.find(item => item.service_id === expected.id);
+      if (!match) {
+        status.textContent = expected.name + " est absent du catalogue. Exécutez la commande, confirmez avec oui puis réessayez. Si vous l’avez déjà fait, vérifiez le registre cible.";
+        return;
+      }
+      if (match.name !== expected.name || (match.backend || "systemd") !== expected.backend
+          || (match.url || null) !== (expected.url || null)) {
+        status.textContent = "Cet identifiant désigne déjà une autre application. Vérifiez la définition dans le terminal.";
+        return;
+      }
+      clearDraft();
+    }
     $("add-dialog").close();
     manageCards();
+    if (expected) {
+      const checkbox = $("card-editors").querySelector('.editor[data-id="' + expected.id + '"] input[type=checkbox]');
+      $("catalog-result").textContent = expected.name + (checkbox.checked
+        ? " est déjà sélectionnée." : " figure au catalogue. Cochez sa carte puis enregistrez.");
+      checkbox.focus();
+      return;
+    }
     $("catalog-result").textContent = data.added
       ? `Applications ajoutées au catalogue : ${data.added}. Cochez celles à afficher.`
       : "Catalogue à jour. Sélectionnez les applications à afficher.";
@@ -659,6 +706,8 @@ $("reload-catalog").addEventListener("click", async () => {
     status.textContent = `Rechargement non confirmé. ${error.message}`;
   } finally {
     reloading = false;
+    assistant.inert = false;
+    $("discard-draft").disabled = false;
     $("reload-catalog").disabled = offline;
     $("close-add").disabled = false;
   }

@@ -55,3 +55,6 @@
 #draft-error{color:var(--error)}
 #add-dialog summary{cursor:pointer;color:var(--accent)}
 @media(max-width:600px){#assistant .editor-fields{grid-template-columns:minmax(0,1fr)}}
+#assistant h3,#prepared h3{font-size:16px;color:var(--text);margin:18px 0 12px}
+#verify-area{border-left:3px solid var(--accent);padding-left:12px;margin:12px 0}
+#verify-area p{color:var(--text);margin:8px 0}
