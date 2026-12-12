@@ -68,6 +68,15 @@ def register_manifest(directory: Path, manifest_path: Path, *, apply: bool) -> s
     cards.json is read for validity and is never written here.
     """
     candidate = parse_manifest(read_json(manifest_path))
+    return _register(directory, candidate, apply=apply)
+
+
+def confirm_add(directory: Path, candidate: Service) -> str:
+    """Preview and revalidate the same definition under the registration lock."""
+    return _register(directory, candidate, apply=False, confirm=True)
+
+
+def _register(directory: Path, candidate: Service, *, apply: bool, confirm: bool = False) -> str:
     definition = {
         "id": candidate.id,
         "backend": candidate.backend,
@@ -82,12 +91,13 @@ def register_manifest(directory: Path, manifest_path: Path, *, apply: bool) -> s
         **candidate.presentation,
         "tags": list(candidate.tags),
     }
-    print("Définition proposée :")
-    print(json.dumps(definition, ensure_ascii=True, indent=2))
-    if candidate.backend == "native-windows":
-        print("Executable non verifie ; aucun lancement effectue.")
-    else:
-        print("Unité non vérifiée ; l'enregistrement ne prouve pas sa disponibilité.")
+    if not (apply and confirm):
+        print("Définition proposée :")
+        print(json.dumps(definition, ensure_ascii=True, indent=2))
+        if candidate.backend == "native-windows":
+            print("Executable non verifie ; aucun lancement effectue.")
+        else:
+            print("Unité non vérifiée ; l'enregistrement ne prouve pas sa disponibilité.")
     path = directory / "services.json"
     if not directory.is_dir():
         raise ConfigError(
@@ -126,4 +136,15 @@ def register_manifest(directory: Path, manifest_path: Path, *, apply: bool) -> s
         if apply:
             atomic_write(path, serialized, newline="\n")
             return "AJOUT effectué. Dans le Hub, ouvrir « Ajouter une application » puis « Recharger le catalogue »."
-        return "AJOUT proposé (dry-run), aucun fichier modifié."
+    verdict = "AJOUT proposé (dry-run), aucun fichier modifié."
+    if not confirm:
+        return verdict
+    print(verdict)
+    print(f"Registre cible : {directory / 'services.json'}")
+    try:
+        answer = input("Ajouter cette application ? Tapez oui pour confirmer : ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() != "oui":
+        return "Ajout annulé. Aucun fichier modifié."
+    return _register(directory, candidate, apply=True, confirm=True)

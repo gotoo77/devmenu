@@ -41,3 +41,17 @@
 .identity .ok{color:var(--accent)}
 .identity small{display:block;font-size:11px}
 .card .identity:empty{display:none}
+.draft{background:linear-gradient(145deg,#1b2835,var(--panel));border:1px solid var(--line);border-radius:15px;padding:18px;overflow-wrap:anywhere}
+.draft .card-top,.draft h3{margin:0}
+.draft .description{margin:12px 0 0;min-height:0}
+.windows-card{--line:#413c57;background:linear-gradient(145deg,#29283f,#1d2032);border-color:#494360}
+.windows-card .category{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.platform{font-size:10px;letter-spacing:.5px;color:#d4c7ff;border:1px solid #554c72;background:#b9a2ff0d;border-radius:6px;padding:2px 6px}
+.reload-row,#prepared,#manual-add,#draft-error{font-size:13px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.reload-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:14px}
+#assistant .eyebrow,#assistant .draft,#manual-add{margin:16px 0}
+#assistant .editor-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+#assistant input,#assistant select{min-width:0;font-size:14px}
+#draft-error{color:var(--error)}
+#add-dialog summary{cursor:pointer;color:var(--accent)}
+@media(max-width:600px){#assistant .editor-fields{grid-template-columns:minmax(0,1fr)}}

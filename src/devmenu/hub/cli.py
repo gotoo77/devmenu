@@ -11,8 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from devmenu.build_info import version_text
-from devmenu.hub.config import ConfigError, Store, config_directory, install_file, parse_registry
-from devmenu.hub.registration import register_manifest
+from devmenu.hub.config import (
+    ConfigError,
+    Store,
+    config_directory,
+    decode_json,
+    install_file,
+    parse_registry,
+)
+from devmenu.hub.registration import confirm_add, parse_manifest, register_manifest
 from devmenu.hub.server import HubServer
 from devmenu.hub.services import Controller
 
@@ -147,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser(
         "install-vid2txt-unit", help="Installer l'unité utilisateur, sans démarrer ni activer"
     )
+    add = commands.add_parser("add", help="Valider un manifeste JSON et confirmer son ajout")
+    add.add_argument("manifest_json", help="Manifeste préparé par le Hub")
     register = commands.add_parser(
         "register", help="Enregistrer un manifeste applicatif local ; dry-run préalable recommandé"
     )
@@ -181,6 +190,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ConfigError("--config-dir doit être absolu.")
         if args.command == "init":
             initialize(directory, args.yt_data_dir)
+            return 0
+        if args.command == "add":
+            candidate = parse_manifest(decode_json(args.manifest_json.encode("utf-8")))
+            print(confirm_add(directory, candidate))
             return 0
         if args.command == "register":
             print(register_manifest(directory, args.manifest, apply=args.apply))

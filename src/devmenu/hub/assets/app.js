@@ -333,6 +333,82 @@ function filterCards() {
   $("summary").textContent = `${visible} / ${cards.length} application${cards.length > 1 ? "s" : ""} · contrôles locaux`;
 }
 
+function cardHeading(element, card, native) {
+  element.classList.toggle("windows-card", native);
+  const top = node("div", "card-top"), title = node("div");
+  const category = node("p", "category", card.category);
+  if (native) category.append(node("span", "platform", "Windows"));
+  title.append(category, node("h3", "", card.name));
+  top.append(node("span", "icon", card.icon), title);
+  return top;
+}
+
+// A single Bash argument. No user text outside quotes, including apostrophes.
+// Escape non-ASCII and control characters to keep clipboard data on one safe line.
+function addCommand(manifest) {
+  const arg = JSON.stringify(manifest).replace(/['!\x7f-\uffff]/g,
+    ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  return "devmenu-hub add '" + arg + "'";
+}
+
+const assistant = $("assistant");
+function updateDraft() {
+  const backend = assistant.elements.namedItem("backend").value;
+  for (const label of assistant.querySelectorAll("[data-kind]")) {
+    label.hidden = label.dataset.kind !== backend;
+    label.querySelector("input").disabled = label.hidden;
+  }
+  $("prepared").hidden = true;
+  for (const id of ["draft-error", "copy-result", "add-command", "manifest-json"]) $(id).textContent = "";
+  const data = Object.fromEntries(new FormData(assistant));
+  const card = {icon: data.icon || "📦", name: data.name.trim() || "Mon application", category: data.category.trim() || "Catégorie"};
+  const draft = $("draft");
+  draft.replaceChildren(cardHeading(draft, card, backend === "native-windows"));
+  if (data.description.trim()) draft.append(node("p", "description", data.description));
+  return data;
+}
+
+assistant.addEventListener("input", updateDraft);
+assistant.addEventListener("submit", event => {
+  event.preventDefault();
+  const data = updateDraft();
+  const fail = text => { $("draft-error").textContent = text; };
+  if (Object.entries(data).some(([key, value]) => key !== "tags" && !value.trim())) {
+    return fail("Remplissez les champs obligatoires.");
+  }
+  data.tags = data.tags.split(",").map(tag => tag.trim()).filter(Boolean);
+  if (data.tags.length > 16 || data.tags.some(tag => [...tag].length > 48)) {
+    return fail("16 tags maximum, chacun de 48 caractères au plus.");
+  }
+  if (data.backend === "systemd") {
+    data.url = "http://127.0.0.1:" + Number(data.port);
+    delete data.port;
+  } else {
+    const valid = path => /^\/mnt\/[a-z]\/[^/]/.test(path) && path.split("/").slice(3)
+      .every(part => part && !/[. ]$|[\\:*?"<>|]/.test(part));
+    if (!valid(data.executable) || !/\.exe$/i.test(data.executable) || !valid(data.working_directory)) {
+      return fail("Indiquez un .exe et un dossier au format /mnt/i/Jeux/Mon jeu, sans argument.");
+    }
+  }
+  const manifest = {schema_version: 1, service: data};
+  const command = addCommand(manifest);
+  $("manifest-json").textContent = JSON.stringify(manifest, null, 2);
+  $("prepared").hidden = false;
+  const long = command.length > 4000;
+  $("copy-command").disabled = long;
+  $("add-command").textContent = long ? "Commande trop longue pour le terminal. Utilisez le manifeste ci-dessous et l’ajout manuel." : command;
+  $("add-command").focus();
+});
+$("copy-command").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("add-command").textContent);
+    $("copy-result").textContent = "Commande copiée.";
+  } catch {
+    $("copy-result").textContent = "Sélectionnez et copiez la commande ci-dessus.";
+  }
+});
+updateDraft();
+
 function renderCards(identityIds = []) {
   views.clear();
   $("cards").replaceChildren();
@@ -342,10 +418,8 @@ function renderCards(identityIds = []) {
     const service = catalog.find((item) => item.service_id === card.service_id);
     const element = node("article", "card");
     element.dataset.id = card.service_id;
-    const top = node("div", "card-top"), title = node("div");
-    title.append(node("p", "category", card.category), node("h3", "", card.name));
-    top.append(node("span", "icon", card.icon), title);
     const native = service.backend === "native-windows";
+    const top = cardHeading(element, card, native);
     const url = native
       ? node("p", "url", "Application native Windows")
       : node("a", "url", service.url);
