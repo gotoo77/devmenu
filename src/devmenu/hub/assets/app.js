@@ -154,7 +154,7 @@ function identityDetails(card, details, summary) {
 function diagnostic(card, service, view) {
   $("diagnostic-title").textContent = `Diagnostic · ${card.name}`;
   $("diagnostic-text").textContent = [
-    card.service_id, service.url || "Application native Windows",
+    card.service_id, service.url || (service.backend === "process" ? "Processus géré (sans URL)" : "Application native Windows"),
     view.observed.textContent, ...Array.from(view.evidence.children,
       line => Array.from(line.children, item => item.textContent).join(" : ")),
     view.feedback.textContent, view.identity || "",
@@ -189,12 +189,17 @@ function connectionLost(lost) {
 }
 
 function updateButtons(view) {
-  const busy = offline || pending.has(view.element.dataset.id)
-    || view.lastState?.state === "transitioning";
+  const hardBusy = offline || pending.has(view.element.dataset.id);
+  const transitioning = view.lastState?.state === "transitioning";
+  // A process unit reported as activating/deactivating must stay stoppable or
+  // restartable; only Start remains blocked. If the server action lock is held, the
+  // server answers 409 to a click, which is harmless.
+  const stuck = view.proc && view.lastState?.process === "transitioning";
+  const busy = hardBusy || transitioning;
 
   if (view.observeButton) view.observeButton.disabled = busy || Boolean(view.observing);
-  view.buttons.forEach((button) => {
-    button.disabled = busy
+  view.buttons.forEach((button, index) => {
+    button.disabled = (hardBusy || (transitioning && !(stuck && index > 0)))
       || (view.native && view.lastState?.process === "active");
   });
 }
@@ -212,7 +217,7 @@ function showState(id, state) {
     view.exitCode.dataset.state = Number.isInteger(code)
       ? code === 0 ? "active" : "error"
       : "unknown";
-  } else {
+  } else if (view.http) {
     view.http.textContent = state.http === null ? "Non observé" : state.http ? "Répond (2xx/3xx)" : "Ne répond pas en 2xx/3xx";
     view.http.dataset.state = state.http === null ? "unknown" : state.http ? "active" : "unavailable";
   }
@@ -333,11 +338,18 @@ function filterCards() {
   $("summary").textContent = `${visible} / ${cards.length} application${cards.length > 1 ? "s" : ""} · contrôles locaux`;
 }
 
-function cardHeading(element, card, native) {
-  element.classList.toggle("windows-card", native);
+function cardHeading(element, card, kind) {
+  element.dataset.family = kind;
+  element.classList.toggle("windows-card", kind === "native");
+  element.classList.toggle("process-card", kind === "process");
   const top = node("div", "card-top"), title = node("div");
   const category = node("p", "category", card.category);
-  if (native) category.append(node("span", "platform", "Windows"));
+  if (kind === "native") category.append(node("span", "platform", "Windows"));
+  if (kind === "process") {
+    const badge = node("span", "platform process-badge", " Processus");
+    badge.prepend(Object.assign(node("span", "", "⚙"), {ariaHidden: "true"}));
+    category.append(badge);
+  }
   title.append(category, node("h3", "", card.name));
   top.append(node("span", "icon", card.icon), title);
   return top;
@@ -386,7 +398,7 @@ function updateDraft() {
   const data = Object.fromEntries(new FormData(assistant));
   const card = {icon: data.icon || "📦", name: data.name.trim() || "Mon application", category: data.category.trim() || "Catégorie"};
   const draft = $("draft");
-  draft.replaceChildren(cardHeading(draft, card, backend === "native-windows"));
+  draft.replaceChildren(cardHeading(draft, card, backend === "native-windows" ? "native" : "web"));
   if (data.description.trim()) draft.append(node("p", "description", data.description));
   return data;
 }
@@ -442,19 +454,21 @@ function renderCards(identityIds = []) {
     const service = catalog.find((item) => item.service_id === card.service_id);
     const element = node("article", "card");
     element.dataset.id = card.service_id;
-    const native = service.backend === "native-windows";
-    const top = cardHeading(element, card, native);
-    const url = native
-      ? node("p", "url", "Application native Windows")
-      : node("a", "url", service.url);
+    const kind = {"native-windows": "native", process: "process"}[service.backend] || "web";
+    const native = kind === "native";
+    const proc = kind === "process";
+    const top = cardHeading(element, card, kind);
+    const url = service.url
+      ? node("a", "url", service.url)
+      : node("p", "url", native ? "Application native Windows" : "Processus géré · systemd --user");
 
-    if (!native) {
+    if (service.url) {
       Object.assign(url, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
     }
     const evidence = node("div", "evidence"), fields = {};
     const evidenceFields = native
       ? [["overall", "État"], ["process", "Processus suivi"], ["exitCode", "Dernière sortie"]]
-      : [["overall", "État"], ["process", "Processus géré"], ["http", "Disponibilité HTTP"]];
+      : [["overall", "État"], ["process", "Processus géré"], ...(service.url || !proc ? [["http", "Disponibilité HTTP"]] : [])];
 
     for (const [key, label] of evidenceFields) {
       const line = node("p"), value = node("span", "badge", "Non observé");
@@ -476,8 +490,9 @@ function renderCards(identityIds = []) {
     if (!native) {
       const logButton = actionIcon("logs", "Logs"), open = actionIcon("open", "Ouvrir");
       logButton.addEventListener("click", () => logs(card.service_id, card.name));
-      Object.assign(open, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
-      actions.append(logButton, open);
+      if (service.url) Object.assign(open, {href: service.url, target: "_blank", rel: "noopener noreferrer"});
+      actions.append(logButton);
+      if (service.url) actions.append(open);
     }
     const feedback = node("p", "feedback", "En attente de la première observation…");
     feedback.setAttribute("role", "status");
@@ -495,7 +510,7 @@ function renderCards(identityIds = []) {
     details.append(summary, node("p", "description", card.description), tags, url, observed, info);
     const observeButton = identityIds.includes(card.service_id) && !native
       ? identityDetails(card, details, summary) : null;
-    element.setAttribute("aria-label", card.name);
+    element.setAttribute("aria-label", proc ? `${card.name} · processus géré` : card.name);
     element.append(top, evidence, actions, feedback, details);
     if (native) {
       details.append(node(
@@ -507,7 +522,7 @@ function renderCards(identityIds = []) {
 
     $("cards").append(element);
     views.set(card.service_id, {
-      ...fields, observeButton, observed, evidence, feedback, buttons, element, native,
+      ...fields, observeButton, observed, evidence, feedback, buttons, element, native, proc,
       revision: 0, lastState: null
     });
   }

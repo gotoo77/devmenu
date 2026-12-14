@@ -20,8 +20,8 @@ def parse_manifest(data: Any) -> Service:
         {"schema_version": data["schema_version"], "services": [data["service"]]}
     )
     service = next(iter(services.values()))
-    if service.backend not in ("systemd", "native-windows"):
-        raise ConfigError("Le manifeste supporte systemd utilisateur et native-windows.")
+    if service.backend not in ("systemd", "native-windows", "process"):
+        raise ConfigError("Le manifeste supporte systemd utilisateur, native-windows et process.")
     return service
 
 
@@ -33,10 +33,15 @@ def check_collisions(services: dict[str, Service]) -> None:
     for service in services.values():
         if service.backend == "native-windows":
             continue
+        if not service.url:
+            if service.unit in units:
+                raise ConfigError("Unité systemd déjà enregistrée.")
+            units.add(service.unit)
+            continue
         if service.url in endpoints:
             raise ConfigError("Endpoint déjà enregistré.")
         endpoints.add(service.url)
-        if service.backend == "systemd":
+        if service.backend in ("systemd", "process"):
             if service.unit in units:
                 raise ConfigError("Unité systemd déjà enregistrée.")
             units.add(service.unit)
@@ -86,6 +91,14 @@ def _register(directory: Path, candidate: Service, *, apply: bool, confirm: bool
                 "working_directory": candidate.working_directory,
             }
             if candidate.backend == "native-windows"
+            else {
+                "argv": list(candidate.argv),
+                "cwd": str(candidate.cwd),
+                **({"env": dict(candidate.env)} if candidate.env else {}),
+                **({"restart": candidate.restart} if candidate.restart != "no" else {}),
+                **({"url": candidate.url} if candidate.url else {}),
+            }
+            if candidate.backend == "process"
             else {"unit": candidate.unit, "url": candidate.url}
         ),
         **candidate.presentation,
@@ -96,6 +109,8 @@ def _register(directory: Path, candidate: Service, *, apply: bool, confirm: bool
         print(json.dumps(definition, ensure_ascii=True, indent=2))
         if candidate.backend == "native-windows":
             print("Executable non verifie ; aucun lancement effectue.")
+        elif candidate.backend == "process":
+            print("Programme non vérifié ; aucun lancement effectué par l'enregistrement.")
         else:
             print("Unité non vérifiée ; l'enregistrement ne prouve pas sa disponibilité.")
     path = directory / "services.json"
