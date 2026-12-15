@@ -525,7 +525,7 @@ class Controller:
 
     def _process_action(self, sid: str, service: Service, action: str) -> dict[str, Any]:
         before = self._status(sid)
-        controllable = ("active", "stopped", "error")
+        controllable: tuple[str, ...] = ("active", "stopped", "error")
         if action in ("stop", "restart"):
             # A unit stuck in activating/deactivating must stay stoppable.
             controllable += ("transitioning",)

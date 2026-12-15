@@ -145,7 +145,7 @@ def _argv(value: Any) -> tuple[str, ...]:
 
 
 def _restart(value: Any) -> str:
-    if value not in ("no", "on-failure"):
+    if not isinstance(value, str) or value not in ("no", "on-failure"):
         raise ConfigError('restart doit valoir "no" ou "on-failure".')
     return value
 
