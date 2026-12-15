@@ -51,6 +51,7 @@ def test_valid_process_with_loopback_url():
         {"argv": ["/bin/x", 3]},
         {"argv": ["/bin/x"] * 33},
         {"cwd": "relative"},
+        {"cwd": r"C:\opt\app"},
         {"user": "other"},  # no privilege delegation
         {"shell": "daemon &"},
         {"pattern": "daemon"},
@@ -215,6 +216,7 @@ def test_dollar_in_argv_is_escaped_for_systemd():
     start = Controller._process_start_argv(service)
     assert start[start.index("--") + 1 :] == ["/bin/echo", "$$HOME", "$${X}", "a$$$$b"]
     assert "--property=Type=exec" in start
+    assert "--working-directory=/opt/app" in start
 
 
 def test_start_that_leaves_nothing_running_is_an_error():

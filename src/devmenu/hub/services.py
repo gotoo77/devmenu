@@ -338,7 +338,7 @@ class Controller:
             else:
                 argv = ["/usr/bin/systemctl", "--user", action, service.unit]
         elif service.backend == "yt-transcript":
-            cwd = service.cwd
+            cwd = Path(service.cwd)
             argv = [
                 str(service.uv),
                 "run",

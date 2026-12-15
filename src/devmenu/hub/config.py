@@ -7,7 +7,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -75,6 +75,14 @@ def _text(value: Any, maximum: int) -> str:
     return value
 
 
+def _process_cwd(value: Any) -> PurePosixPath:
+    """systemd uses POSIX paths regardless of the host reading the manifest."""
+    path = PurePosixPath(_text(value, 4096))
+    if not path.is_absolute():
+        raise ConfigError("Chemin POSIX absolu requis pour le processus.")
+    return path
+
+
 def _absolute(value: Any) -> Path:
     text = _text(value, 4096)
     path = Path(text)
@@ -100,7 +108,7 @@ class Service:
     url: str
     presentation: dict[str, str]
     unit: str = ""
-    cwd: Path = Path("/")
+    cwd: PurePath = Path("/")
     uv: Path = Path("/usr/bin/uv")
     data_dir: Path = Path("/")
     tags: tuple[str, ...] = ()
@@ -260,7 +268,7 @@ def parse_registry(data: Any) -> dict[str, Service]:
                 url,
                 presentation,
                 unit=process_unit(sid),
-                cwd=_absolute(obj["cwd"]),
+                cwd=_process_cwd(obj["cwd"]),
                 tags=tags,
                 argv=_argv(obj["argv"]),
                 env=_env(obj.get("env", {})),
