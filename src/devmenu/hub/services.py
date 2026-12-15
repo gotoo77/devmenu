@@ -289,8 +289,31 @@ class Controller:
     def close_reads(self) -> bool:
         return self._reads.close()
 
+    @staticmethod
+    def _process_start_argv(service: Service) -> list[str]:
+        """Transient user unit: independent of the Hub, no shell, no PID tracking."""
+        return [
+            "/usr/bin/systemd-run",
+            "--user",
+            "--quiet",
+            # Collect clean exits only: a failed unit stays visible as "error" until the
+            # next start or stop (which resets it), instead of silently reading "stopped".
+            "--property=CollectMode=inactive",
+            f"--unit={service.unit.removesuffix('.service')}",
+            f"--working-directory={service.cwd}",
+            "--property=Type=exec",
+            "--property=TimeoutStopSec=10",
+            *(("--property=Restart=on-failure",) if service.restart == "on-failure" else ()),
+            *(f"--setenv={name}={value}" for name, value in service.env),
+            "--",
+            # systemd expands $VAR and ${VAR} in the command line: keep argv literal.
+            *(arg.replace("$", "$$") for arg in service.argv),
+        ]
+
     def _run(self, service: Service, action: str, *, read_only: bool = False) -> Result:
-        if service.backend == "systemd":
+        if service.backend == "process" and action == "start":
+            return self.runner(self._process_start_argv(service), Path("/"), 15)
+        if service.backend in ("systemd", "process"):
             cwd = Path("/")
             if action == "logs":
                 argv = [
@@ -315,7 +338,7 @@ class Controller:
             else:
                 argv = ["/usr/bin/systemctl", "--user", action, service.unit]
         elif service.backend == "yt-transcript":
-            cwd = service.cwd
+            cwd = Path(service.cwd)
             argv = [
                 str(service.uv),
                 "run",
@@ -335,11 +358,14 @@ class Controller:
         else:
             raise ControlError("Backend incompatible avec ce controle.")
 
-        timeout = (
-            5
-            if action in ("status", "logs")
-            else (65 if service.backend == "yt-transcript" else 25)
-        )
+        if action in ("status", "logs"):
+            timeout = 5
+        elif service.backend == "yt-transcript":
+            timeout = 65
+        elif service.backend == "process" and action == "stop":
+            timeout = 30  # TimeoutStopSec (10 s) then SIGKILL, with margin
+        else:
+            timeout = 25
         runner = self.read_runner if read_only else self.runner
         return runner(argv, cwd, timeout)
 
@@ -359,7 +385,8 @@ class Controller:
             raise ControlError("Statut systemd indisponible ; vérifier le bus utilisateur.")
         fields = dict(line.split("=", 1) for line in result.output.splitlines() if "=" in line)
         if fields.get("LoadState") == "not-found":
-            return "unavailable"
+            # A transient unit is collected once stopped: absence means stopped.
+            return "stopped" if service.backend == "process" else "unavailable"
         if fields.get("LoadState") != "loaded":
             raise ControlError("Unité systemd non chargée ou statut illisible.")
         state = fields.get("ActiveState")
@@ -409,8 +436,8 @@ class Controller:
         except ControlError as failure:
             process, error = "error", str(failure)
             observed = False
-        http = self.probe(service.url)
-        state = "unavailable" if process == "active" and not http else process
+        http = self.probe(service.url) if service.url else None
+        state = "unavailable" if process == "active" and http is False else process
         if error:
             state = "error"
         result = {
@@ -457,6 +484,8 @@ class Controller:
                 self.errors.pop(sid, None)
                 return self._native_status(sid)
 
+            if service.backend == "process":
+                return self._process_action(sid, service, action)
             if action in ("start", "restart"):
                 before = self._status(sid)
                 if not before["process_observed"] or before["process"] not in (
@@ -486,6 +515,64 @@ class Controller:
             raise
         finally:
             self.locks[sid].release()
+
+    def _unit_loaded(self, service: Service) -> bool:
+        try:
+            output = self._run(service, "status").output
+        except ControlError:
+            return False
+        return "LoadState=loaded" in output.splitlines()
+
+    def _process_action(self, sid: str, service: Service, action: str) -> dict[str, Any]:
+        before = self._status(sid)
+        controllable: tuple[str, ...] = ("active", "stopped", "error")
+        if action in ("stop", "restart"):
+            # A unit stuck in activating/deactivating must stay stoppable.
+            controllable += ("transitioning",)
+        if not before["process_observed"] or before["process"] not in controllable:
+            raise ControlError("État non contrôlable ; vérifier l'installation et les logs.")
+        if action == "start" and before["process"] == "active":
+            self.errors.pop(sid, None)
+            return self._status(sid)
+        if action in ("stop", "restart") and before["process"] != "stopped":
+            result = self._run(service, "stop")
+            if result.code:
+                raise ControlError(
+                    f"Échec de stop (code {result.code}) ; consulter les logs locaux."
+                )
+            if action == "stop":
+                self.errors.pop(sid, None)
+                return self._status(sid)
+        elif action == "stop":
+            self.errors.pop(sid, None)
+            return self._status(sid)
+        after = self._status(sid)
+        if after["process"] == "active":
+            raise ControlError("L'unité est encore active ; redémarrage annulé.")
+        if after["http"]:
+            raise ControlError(
+                "Le port répond hors du gestionnaire ; aucun processus extérieur ne sera arrêté."
+            )
+        with suppress(ControlError):
+            # Drop a leftover failed unit so the transient name can be reused.
+            self._run(service, "reset-failed")
+        result = self._run(service, "start")
+        for _ in range(2):
+            # Right after a stop the transient unit may still be loaded for a moment.
+            # A failure while the unit is not loaded is reported at once.
+            if not result.code or not self._unit_loaded(service):
+                break
+            time.sleep(0.3)
+            result = self._run(service, "start")
+        if result.code:
+            raise ControlError(f"Échec de start (code {result.code}) ; consulter les logs locaux.")
+        final = self._status(sid)
+        if final["process"] in ("stopped", "error"):
+            # Type=exec reports exec failures, but a program may still exit right away:
+            # never present a start that left nothing running as a success.
+            raise ControlError("Le programme s'est arrêté dès le démarrage ; consulter les logs.")
+        self.errors.pop(sid, None)
+        return final
 
     def logs(self, sid: str) -> dict[str, Any]:
         if self.services[sid].backend == "native-windows":

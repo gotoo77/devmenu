@@ -202,6 +202,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ConfigError("Port requis entre 1 et 65535.")
         store = Store(directory)
         controller = None
+        if any(
+            service.backend == "process" for service in store.services.values()
+        ) and not os.access("/usr/bin/systemd-run", os.X_OK):
+            raise ConfigError("Cartes process : /usr/bin/systemd-run indisponible.")
         if args.systemd_managed:
             if any(service.backend == "yt-transcript" for service in store.services.values()):
                 raise ConfigError("Mode systemd : migrer YT Transcript vers une unité dédiée.")

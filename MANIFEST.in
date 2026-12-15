@@ -3,6 +3,8 @@ include scripts/build_release.py
 include uv.lock
 include docs/hub.md
 include docs/hub-p02.md
+include docs/hub-process.md
 include examples/hub/.devmenu-hub.json
 recursive-include examples/hub *.json *.service
 include scripts/smoke_hub_browser.py scripts/smoke_hub_browser.cjs scripts/smoke_hub_wheel.py
+include scripts/smoke_hub_process_card.py scripts/smoke_hub_process_card.cjs

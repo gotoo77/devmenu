@@ -101,8 +101,8 @@ where = ["src"]
 "devmenu.hub" = ["assets/*.html", "assets/*.css", "assets/*.js", "assets/*.svg", "assets/*.ico"]
 
 [tool.setuptools.data-files]
-"share/devmenu/examples/hub" = ["examples/hub/.devmenu-hub.json", "examples/hub/devmenu-hub.service"]
-"share/doc/devmenu" = ["docs/hub.md", "docs/hub-p02.md"]
+"share/devmenu/examples/hub" = ["examples/hub/.devmenu-hub.json", "examples/hub/devmenu-hub.service", "examples/hub/process-manifest.json"]
+"share/doc/devmenu" = ["docs/hub.md", "docs/hub-p02.md", "docs/hub-process.md"]
 
 # ════════════════════════════════════════════════════════════
 # Ruff — linter + formatter

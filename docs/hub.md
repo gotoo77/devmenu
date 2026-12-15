@@ -248,7 +248,7 @@ Le Hub charge le registre au lancement. Après un ajout local, ouvrir « Ajouter
 puis « Recharger le catalogue ». Le bouton « Actualiser » reste réservé aux états.
 Le Hub relit le registre sur demande (`POST /api/catalog/reload`, corps JSON `{}`, Origin et
 jeton CSRF requis). Il valide le registre et les cartes avant de rendre les ajouts disponibles.
-Seuls les ajouts systemd et native-windows sont acceptés à chaud. Une collision, une définition
+Seuls les ajouts systemd, native-windows et process sont acceptés à chaud. Une collision, une définition
 modifiée ou supprimée, ou un registre invalide bloque tout le lot. Le catalogue actif reste
 inchangé. Pour modifier ou retirer un service, prévoir un redémarrage du Hub.
 Le rechargement ne lance aucun service et ne réécrit ni le registre ni les cartes.
@@ -259,9 +259,11 @@ Le rechargement ne lance aucun service et ne réécrit ni le registre ni les car
   Backend `systemd` : `unit`. Backend `yt-transcript` : `cwd`, `uv`,
   `data_dir`, tous absolus. Backend `native-windows` : `executable` et
   `working_directory`, sans URL ni arguments.
-  Aucun backend shell ou commande libre.
+  Backend `process` : `argv` (liste, `argv[0]` absolu) et `cwd`, avec `url`
+  et `env` optionnels (voir [hub-process.md](hub-process.md)).
+  Aucun backend shell ou commande libre : `argv` n'est jamais interprété par un shell.
   `tags` optionnel : jusqu'à 16 textes de 48 caractères, normalisés et dédoublonnés.
-  `register` ajoute explicitement un manifeste systemd ou native-windows
+  `register` ajoute explicitement un manifeste systemd, native-windows ou process
   sans modifier les cartes.
 - `cards.json` : schéma 1, liste de `service_id`, `name`, `description`,
   `category`, `icon`, `order` entier 0–9999 et `personal_tags` optionnel

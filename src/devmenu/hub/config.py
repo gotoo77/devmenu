@@ -7,7 +7,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -75,6 +75,14 @@ def _text(value: Any, maximum: int) -> str:
     return value
 
 
+def _process_cwd(value: Any) -> PurePosixPath:
+    """systemd uses POSIX paths regardless of the host reading the manifest."""
+    path = PurePosixPath(_text(value, 4096))
+    if not path.is_absolute():
+        raise ConfigError("Chemin POSIX absolu requis pour le processus.")
+    return path
+
+
 def _absolute(value: Any) -> Path:
     text = _text(value, 4096)
     path = Path(text)
@@ -100,12 +108,65 @@ class Service:
     url: str
     presentation: dict[str, str]
     unit: str = ""
-    cwd: Path = Path("/")
+    cwd: PurePath = Path("/")
     uv: Path = Path("/usr/bin/uv")
     data_dir: Path = Path("/")
     tags: tuple[str, ...] = ()
     executable: str = ""
     working_directory: str = ""
+    argv: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = ()
+    restart: str = "no"
+
+
+PROCESS_UNIT_PREFIX = "devmenu-proc-"
+MAX_ARGV = 32
+MAX_ARG = 1024
+MAX_ENV = 16
+FORBIDDEN_ENV = {"LD_PRELOAD", "LD_AUDIT", "BASH_ENV", "ENV", "PATH", "HOME", "USER", "LOGNAME"}
+
+
+def process_unit(service_id: str) -> str:
+    return f"{PROCESS_UNIT_PREFIX}{service_id}.service"
+
+
+def _text_or_empty(value: Any, maximum: int) -> str:
+    """Like _text, but an empty string is a legitimate argument or variable value."""
+    if not isinstance(value, str) or len(value) > maximum:
+        raise ConfigError(f"Texte de 0 à {maximum} caractères requis.")
+    if any(ord(char) < 32 for char in value):
+        raise ConfigError("Caractères de contrôle interdits.")
+    try:
+        value.encode("utf-8")
+    except UnicodeError as error:
+        raise ConfigError("Texte Unicode invalide.") from error
+    return value
+
+
+def _argv(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_ARGV:
+        raise ConfigError("argv doit être une liste de 1 à 32 textes.")
+    argv = tuple(_text_or_empty(item, MAX_ARG) for item in value)
+    if not argv[0].startswith("/") or "$" in argv[0]:
+        raise ConfigError("argv[0] doit être un chemin absolu d'exécutable, sans `$`.")
+    return argv
+
+
+def _restart(value: Any) -> str:
+    if not isinstance(value, str) or value not in ("no", "on-failure"):
+        raise ConfigError('restart doit valoir "no" ou "on-failure".')
+    return value
+
+
+def _env(value: Any) -> tuple[tuple[str, str], ...]:
+    if not isinstance(value, dict) or len(value) > MAX_ENV:
+        raise ConfigError("env doit être un objet de 16 variables maximum.")
+    pairs: list[tuple[str, str]] = []
+    for name, raw in value.items():
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or name in FORBIDDEN_ENV:
+            raise ConfigError("Nom de variable d'environnement refusé.")
+        pairs.append((name, _text_or_empty(raw, MAX_ARG)))
+    return tuple(sorted(pairs))
 
 
 def _tags(value: Any) -> tuple[str, ...]:
@@ -140,15 +201,19 @@ def parse_registry(data: Any) -> dict[str, Service]:
         if not isinstance(raw, dict):
             raise ConfigError("Définition de service invalide.")
         backend = raw.get("backend")
-        if backend not in ("systemd", "yt-transcript", "native-windows"):
+        if backend not in ("systemd", "yt-transcript", "native-windows", "process"):
             raise ConfigError("Backend inconnu.")
         if backend == "native-windows":
             extra = {"executable", "working_directory"}
         elif backend == "systemd":
             extra = {"url", "unit"}
+        elif backend == "process":
+            extra = {"argv", "cwd"}
         else:
             extra = {"url", "cwd", "uv", "data_dir"}
         optional = {"tags"} if "tags" in raw else set()
+        if backend == "process":
+            optional |= {key for key in ("url", "env", "restart") if key in raw}
         obj = _object(raw, {"id", "backend", *PRESENTATION, *extra, *optional})
         tags = _tags(obj.get("tags", []))
         sid = _text(obj["id"], 64)
@@ -180,24 +245,41 @@ def parse_registry(data: Any) -> dict[str, Service]:
             )
             continue
 
-        url = _text(obj["url"], 128)
-        try:
-            parts = urlsplit(url)
-            port = parts.port
-        except ValueError as error:
-            raise ConfigError("URL loopback HTTP invalide.") from error
-        if (
-            parts.scheme != "http"
-            or parts.hostname != "127.0.0.1"
-            or not port
-            or url != f"http://127.0.0.1:{port}"
-        ):
-            raise ConfigError("URL attendue : http://127.0.0.1:PORT, sans chemin.")
+        # A process card may have no URL; every other web backend requires one.
+        url = _text(obj["url"], 128) if "url" in obj else ""
+        if url or backend != "process":
+            try:
+                parts = urlsplit(url)
+                port = parts.port
+            except ValueError as error:
+                raise ConfigError("URL loopback HTTP invalide.") from error
+            if (
+                parts.scheme != "http"
+                or parts.hostname != "127.0.0.1"
+                or not port
+                or url != f"http://127.0.0.1:{port}"
+            ):
+                raise ConfigError("URL attendue : http://127.0.0.1:PORT, sans chemin.")
         presentation = {key: _text(obj[key], limit) for key, limit in PRESENTATION.items()}
-        if backend == "systemd":
+        if backend == "process":
+            service = Service(
+                sid,
+                backend,
+                url,
+                presentation,
+                unit=process_unit(sid),
+                cwd=_process_cwd(obj["cwd"]),
+                tags=tags,
+                argv=_argv(obj["argv"]),
+                env=_env(obj.get("env", {})),
+                restart=_restart(obj.get("restart", "no")),
+            )
+        elif backend == "systemd":
             unit = _text(obj["unit"], 128)
             if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*\.service", unit):
                 raise ConfigError("Nom d'unité systemd invalide.")
+            if unit.startswith(PROCESS_UNIT_PREFIX):
+                raise ConfigError("Préfixe d'unité réservé aux cartes process.")
             service = Service(sid, backend, url, presentation, unit=unit, tags=tags)
         else:
             service = Service(
@@ -228,7 +310,7 @@ class Store:
                 "url": s.url or None,
                 **s.presentation,
                 "tags": list(s.tags),
-                **({"backend": s.backend} if s.backend == "native-windows" else {}),
+                **({"backend": s.backend} if s.backend in ("native-windows", "process") else {}),
             }
             for s in self.services.values()
         ]

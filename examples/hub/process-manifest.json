@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "service": {
+    "id": "my-daemon",
+    "backend": "process",
+    "argv": ["/opt/app/bin/daemon", "--serve"],
+    "cwd": "/opt/app",
+    "url": "http://127.0.0.1:9000",
+    "name": "Démon applicatif",
+    "description": "Processus local géré par une unité transitoire systemd utilisateur.",
+    "category": "Outils",
+    "icon": "⚙",
+    "tags": ["Démon", "Processus"]
+  }
+}

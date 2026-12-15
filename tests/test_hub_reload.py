@@ -26,6 +26,19 @@ def web(sid, port):
     }
 
 
+def proc(sid):
+    return {
+        "id": sid,
+        "name": sid,
+        "category": "Test",
+        "description": "Processus factice",
+        "icon": "P",
+        "backend": "process",
+        "argv": ["/bin/true"],
+        "cwd": "/",
+    }
+
+
 def game(sid):
     return {
         "id": sid,
@@ -84,6 +97,22 @@ class ReloadTests(unittest.TestCase):
             return response.status, json.loads(response.read())
         finally:
             conn.close()
+
+    def test_reload_adds_process_card_and_requires_systemd_run(self):
+        self.write(*self.initial, proc("daemon"))
+        with patch("devmenu.hub.server.os.access", return_value=False):
+            status, _ = self.request()
+            self.assertNotEqual(status, 200)
+            self.assertEqual(len(self.store.services), 2)
+        with patch("devmenu.hub.server.os.access", return_value=True):
+            status, data = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(data["added"], 1)
+        entry = next(item for item in data["catalog"] if item["service_id"] == "daemon")
+        self.assertEqual(entry["backend"], "process")
+        self.assertIsNone(entry["url"])
+        self.assertNotIn("argv", entry)
+        self.assertIn("daemon", self.ctrl.locks)
 
     def test_reload_preserves_live_state(self):
         token = self.server.token

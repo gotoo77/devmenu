@@ -64,14 +64,17 @@ class HubServer(ThreadingHTTPServer):
             added = services.keys() - current.keys()
             for sid in added:
                 backend = services[sid].backend
-                if backend not in ("systemd", "native-windows"):
-                    raise ConfigError("Ajout limité aux unités systemd et applications Windows.")
+                if backend not in ("systemd", "native-windows", "process"):
+                    raise ConfigError(
+                        "Ajout limité aux unités systemd, processus et applications Windows."
+                    )
                 if (
-                    backend == "native-windows"
-                    and self.build["mode"] == "systemd"
-                    and not os.access("/usr/bin/systemd-run", os.X_OK)
-                ):
-                    raise ConfigError("systemd-run requis pour les applications natives.")
+                    backend == "process"
+                    or (backend == "native-windows" and self.build["mode"] == "systemd")
+                ) and not os.access("/usr/bin/systemd-run", os.X_OK):
+                    raise ConfigError(
+                        "systemd-run requis pour les applications natives et les processus."
+                    )
             if added:
                 self.controller.extend_catalog(services)
                 self.store.services = services
